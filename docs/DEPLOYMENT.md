@@ -1,6 +1,31 @@
 # FCAI Deployment Guide
 
 ## 1. Central web application (production)
+
+### Deploy to the fcai subdomain (VPS — recommended)
+Prereqs: a VPS (e.g. Hostinger VPS) with DNS `fcai.firstclassemployment.com A → <VPS public IP>`,
+and **no other app owning that subdomain’s web root** (if WordPress was deleted there, also purge
+Hostinger/CDN cache — a cached WP homepage can keep answering 200 for a while).
+
+```bash
+git clone <your-repo-url> /opt/fcai && cd /opt/fcai
+cp .env.example apps/web/.env   # set REAL secrets: AUTH_SECRET, POSTGRES_PASSWORD, SMTP (Hostinger info@),
+                                # DIALOG_ESMS_* passwords if used, a NEW strong WORDPRESS_API_KEY.
+                                # APP_URL/NEXT_PUBLIC_APP_URL/INTERVIEW_LINK_BASE stay https://fcai.firstclassemployment.com
+                                # AI on VPS: AI_PROVIDER=anthropic (+key) recommended; ollama 7B needs a big box.
+sudo bash scripts/deploy-fcai-vps.sh
+curl https://fcai.firstclassemployment.com/api/ai/health   # expect 200 {provider: ...}
+```
+
+The script installs Docker + Nginx + Certbot, builds the app (Postgres + web bound to 127.0.0.1:3000),
+proxies `fcai.firstclassemployment.com → 127.0.0.1:3000` with HTTPS, opens the firewall, and publishes any
+desktop update artifacts found in `apps/desktop/release/` to the update feed. Afterwards: desktop URL =
+`https://fcai.firstclassemployment.com`, WP plugin (on the apex) Central API base = same, interview links
+already use the subdomain. **Rotate the dev `WORDPRESS_API_KEY` (`fcai-wp-dev-key-…`) before go-live** and
+update the WP plugin setting to match.
+
+Quick tunnel option for testing only: expose this PC’s server with a Cloudflare Tunnel/ngrok hostname
+mapped to `fcai.firstclassemployment.com` (requires a Cloudflare/ngrok account + token) — the PC must stay on.
 Recommended: PostgreSQL + a Node host behind HTTPS. Docker Compose is provided (`docker-compose.yml`, `apps/web/Dockerfile`).
 
 ```bash

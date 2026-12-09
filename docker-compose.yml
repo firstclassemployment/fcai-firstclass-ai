@@ -3,9 +3,8 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: fcai
-      POSTGRES_PASSWORD: fcai_change_me
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fcai_change_me}
       POSTGRES_DB: fcai
-    ports: ["5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U fcai"]
@@ -13,14 +12,21 @@ services:
       timeout: 3s
       retries: 10
   web:
-    build: ./apps/web
+    build:
+      context: ./apps/web
+      args:
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-https://fcai.firstclassemployment.com}
+        APP_URL: ${APP_URL:-https://fcai.firstclassemployment.com}
     depends_on:
       db:
         condition: service_healthy
+    env_file: ./apps/web/.env
     environment:
-      DATABASE_URL: postgresql://fcai:fcai_change_me@db:5432/fcai?schema=public
-    ports: ["3000:3000"]
-    volumes: [uploads:/app/uploads]
+      DATABASE_URL: postgresql://fcai:${POSTGRES_PASSWORD:-fcai_change_me}@db:5432/fcai?schema=public
+    ports: ["127.0.0.1:3000:3000"]
+    volumes:
+      - uploads:/app/uploads
+      - ./apps/web/desktop-updates:/app/desktop-updates:ro
 volumes:
   pgdata:
   uploads:

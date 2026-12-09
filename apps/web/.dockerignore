@@ -1,0 +1,11 @@
+node_modules
+.next
+uploads
+.env
+.env.*
+!.env.example
+desktop-updates/*.exe
+desktop-updates/*.blockmap
+build-log.txt
+tsconfig.json
+tsconfig.seed.json
