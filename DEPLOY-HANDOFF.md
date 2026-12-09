@@ -22,8 +22,8 @@ The project has been adapted for this target; no Docker/Postgres needed:
 npm install --no-audit
 npx prisma generate --schema=prisma/schema.mysql.prisma
 npx prisma db push --schema=prisma/schema.mysql.prisma
-npm run db:seed        # first deploy only (uses SEED_ADMIN_PASSWORD from .env)
-npx next build         # NOTE: use `next build` directly here — `npm run build` would regenerate the SQLite client
+npm run db:seed        # first deploy only (uses SEED_ADMIN_PASSWORD from .env; requires devDependencies installed)
+npx next build         # NOTE: build script is now just `next build` (no implicit prisma generate), so the MySQL client above stays intact
 # Start command (Hostinger Node panel): npm start   (package.json start = `next start`, respects the panel-assigned PORT)
 ```
 `prisma/schema.mysql.prisma` is the MySQL variant (long text fields are `@db.Text`); the default
