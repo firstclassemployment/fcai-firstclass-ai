@@ -78,7 +78,7 @@ export async function createInterview(input: CreateInterviewInput) {
   await prisma.interviewQuestion.createMany({
     data: questions.map((q, i) => ({ interviewId: interview.id, questionId: q.id, order: i + 1, text: q.text, category: q.category })),
   });
-  const base = (process.env.INTERVIEW_LINK_BASE || `${process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "http://localhost:3000"}/ai-interview`).replace(/\/$/, "");
+  const base = (process.env.INTERVIEW_LINK_BASE || `${process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "https://firstclassemployment.com"}/ai-interview`).replace(/\/$/, "");
   return { interview, token, link: `${base}/${reference}?token=${token}`, questionCount: questions.length };
 }
 

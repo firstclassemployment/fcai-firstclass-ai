@@ -5,7 +5,7 @@ import { apiPost } from "@/lib/client";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState("superadmin@firstclass.lk");
+  const [email, setEmail] = useState("admin@firstclassemployment.com");
   const [password, setPassword] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -42,7 +42,7 @@ export default function LoginPage() {
             {busy ? "Signing in…" : "Sign in to FCAI"}
           </button>
           <div className="mt-4 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-500">
-            <strong className="text-slate-700">Demo accounts</strong> (seeded, password <code className="rounded bg-white px-1">Admin123!</code>): superadmin@firstclass.lk · admin@firstclass.lk · manager@firstclass.lk · interviewer@firstclass.lk — change passwords immediately in production.
+            <strong className="text-slate-700">Staff accounts:</strong> admin@firstclassemployment.com · superadmin@firstclass.lk · admin@firstclass.lk · manager@firstclass.lk · interviewer@firstclass.lk — passwords are set at install via <code className="rounded bg-white px-1">SEED_ADMIN_PASSWORD</code>; change them immediately in production.
           </div>
           <p className="mt-3 text-center text-xs text-slate-400">Applicants: open your secure interview link from First Class Employment (e.g. /ai-interview/FCEI-…).</p>
         </form>

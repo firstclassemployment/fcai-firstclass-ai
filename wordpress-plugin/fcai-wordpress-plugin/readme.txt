@@ -21,7 +21,7 @@ Applicants complete interviews in the central FCAI portal with Sarah, the AI int
 
 == Installation ==
 1. Upload the `fcai-wordpress-plugin` folder to `wp-content/plugins/` (or Plugins → Add New → Upload Plugin → `fcai-wordpress-plugin.zip`), then Activate.
-2. Go to FCAI → Settings. Set the Central FCAI API base URL (e.g. `https://your-domain.com`) and the API key matching `WORDPRESS_API_KEY` on the central server.
+2. Go to FCAI → Settings. Set the Central FCAI API base URL (`https://firstclassemployment.com`) and the API key matching `WORDPRESS_API_KEY` on the central server.
 3. FCAI → Create Interview: fill the applicant details and create the invitation. Send the resulting secure link to the applicant through a private channel only.
 
 == Privacy ==

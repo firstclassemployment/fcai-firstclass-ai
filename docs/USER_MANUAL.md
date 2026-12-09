@@ -39,14 +39,14 @@ Your sidebar only shows modules your role may use.
 6. When Sarah closes the interview, note your reference (e.g. `FCEI-09122026-000125`) and close the page.
 
 ## WordPress (JobApp.lk) guide
-FCAI → **Settings**: enter the central API base URL (e.g. `https://your-domain.com`, no trailing path) and the
+FCAI → **Settings**: enter the central API base URL (`https://firstclassemployment.com`, no trailing path) and the
 `WORDPRESS_API_KEY` shared secret. FCAI → **Create Interview**: fill applicant details (passport required), pick the
 job if applicable, create — copy the secure link and send it privately. FCAI → **Interviews**: view status/scores and
 *Sync status* per row. FCAI → **Logs**: plugin/API errors. Full install steps: `docs/DEPLOYMENT.md`.
 
 ## Desktop app guide
 Install `FCAI-Setup.exe`, launch **FCAI – First Class AI**, enter your central server URL (the address where FCAI runs,
-e.g. `https://fcai.firstclass.lk` or `http://localhost:3000` for local testing), **Test connection**, then
+e.g. `https://firstclassemployment.com` or `http://localhost:3000` for local testing), **Test connection**, then
 **Save & open FCAI** and sign in with your staff account. Everything else works as in the browser.
 
 ## Troubleshooting

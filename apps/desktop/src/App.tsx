@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 export default function App() {
-  const [url, setUrl] = useState("http://localhost:3000");
+  const [url, setUrl] = useState("https://firstclassemployment.com");
   const [savedUrl, setSavedUrl] = useState("");
   const [logPath, setLogPath] = useState("");
   const [msg, setMsg] = useState("");
@@ -58,7 +58,7 @@ export default function App() {
 
           <label style={{ display: "block", marginTop: 16 }}>
             <span style={{ display: "block", fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".04em", color: "#64748b", marginBottom: 6 }}>Central FCAI server URL</span>
-            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://your-domain.com"
+            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://firstclassemployment.com"
               style={{ width: "100%", padding: "10px 12px", border: "1px solid #cbd5e1", borderRadius: 8, fontSize: 14, boxSizing: "border-box" }} />
           </label>
           {savedUrl && <p style={{ fontSize: 12, color: "#64748b" }}>Saved server: <code>{savedUrl}</code></p>}

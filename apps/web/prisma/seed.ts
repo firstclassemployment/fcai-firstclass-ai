@@ -29,6 +29,7 @@ async function main() {
   }
   const pw = await bcrypt.hash(process.env.SEED_ADMIN_PASSWORD || "Admin123!", 12);
   const staff: [string, string, string][] = [
+    ["admin@firstclassemployment.com", "First Class Administrator", "SUPER_ADMIN"],
     ["superadmin@firstclass.lk", "Super Administrator", "SUPER_ADMIN"],
     ["admin@firstclass.lk", "First Class Admin", "ADMIN"],
     ["manager@firstclass.lk", "Recruitment Manager", "RECRUITMENT_MANAGER"],
@@ -41,7 +42,7 @@ async function main() {
       create: { email, fullName, passwordHash: pw, roleId: roleIds[role] },
     });
   }
-  console.log("Users: superadmin/admin/manager/interviewer @firstclass.lk — password: Admin123! (change immediately; override with SEED_ADMIN_PASSWORD)");
+  console.log("Users: admin@firstclassemployment.com (Super Admin) + superadmin/admin/manager/interviewer @firstclass.lk — password from SEED_ADMIN_PASSWORD env (change immediately in production)");
 
   // Countries
   const countryIds: Record<string, string> = {};

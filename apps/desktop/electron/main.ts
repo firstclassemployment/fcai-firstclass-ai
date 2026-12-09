@@ -12,7 +12,7 @@ import * as path from "path";
  *   the system browser).
  */
 
-const DEFAULT_URL = process.env.FCAI_CENTRAL_URL || "http://localhost:3000";
+const DEFAULT_URL = process.env.FCAI_CENTRAL_URL || "https://firstclassemployment.com";
 let mainWindow: BrowserWindow | null = null;
 let centralUrl = DEFAULT_URL;
 
@@ -144,7 +144,7 @@ ipcMain.handle("fcai:get-config", () => ({ serverUrl: centralUrl, logPath: logFi
 ipcMain.handle("fcai:log-path", () => logFile());
 ipcMain.handle("fcai:save-config", (_event, serverUrl: string) => {
   const cleaned = String(serverUrl || "").trim().replace(/\/$/, "");
-  if (!/^https?:\/\//i.test(cleaned)) return { ok: false, error: "Enter a valid http(s) URL, e.g. https://your-domain.com" };
+  if (!/^https?:\/\//i.test(cleaned)) return { ok: false, error: "Enter a valid http(s) URL, e.g. https://firstclassemployment.com" };
   try {
     saveConfig(cleaned);
     log(`Server URL saved: ${centralUrl}`);

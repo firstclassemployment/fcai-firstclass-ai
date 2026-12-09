@@ -24,7 +24,7 @@ ports between SQLite and Postgres unchanged. Back up `dev.db` (SQLite) or a `pg_
 | `DATABASE_URL` | SQLite file for dev; Postgres URL for production. |
 | `AUTH_SECRET` / `SESSION_SECRET` | ≥32-char random secrets; JWT signing. **Required in production.** |
 | `APP_URL`, `NEXT_PUBLIC_APP_URL` | Public base URL of the web app. |
-| `INTERVIEW_LINK_BASE` | Base for applicant links, e.g. `https://your-domain.com/ai-interview`. Defaults to `NEXT_PUBLIC_APP_URL/ai-interview`. |
+| `INTERVIEW_LINK_BASE` | Base for applicant links: `https://firstclassemployment.com/ai-interview`. Defaults to `NEXT_PUBLIC_APP_URL/ai-interview`. |
 | `AI_PROVIDER` | `ollama` (default dev) · `anthropic` · `mock` (offline heuristic, dev only). |
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | e.g. `http://localhost:11434`, `qwen2.5-coder:7b`. Ollama is reasoning-only (no voice). |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Optional cloud reasoning provider. |
@@ -62,7 +62,7 @@ On first launch enter the central URL (HTTPS in production), Test connection, Sa
 (no update server exists in this delivery). Code-sign the installer with your company certificate for SmartScreen trust.
 
 ## 5. Operations checklist
-- Change all seeded passwords (`Admin123!`) immediately; disable unused demo accounts.
+- Change the `admin@firstclassemployment.com` password (and all seeded demo passwords) immediately after first sign-in; disable unused demo accounts.
 - Restrict `uploads/` + DB backups to authorised staff; recordings/documents are never served publicly.
 - Review the Audit Log regularly; rotate `WORDPRESS_API_KEY`/`AUTH_SECRET` on staff changes.
 - Verify seeded country/visa/employer texts against the actual missions/employers before go-live (they are labelled
