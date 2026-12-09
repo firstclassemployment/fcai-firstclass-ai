@@ -49,8 +49,9 @@ Note: cookie-auth API routes correctly build as dynamic (`ƒ`); `DYNAMIC_SERVER_
 ## 6. Not executed / limitations (stated honestly)
 - **WordPress plugin**: no PHP/WordPress runtime on this machine (`php` not installed) — code reviewed for WP standards
   (capabilities, nonces, escaping, no secrets in JS) and packaged to ZIP, but **not executed against a live WP**. Test on staging JobApp.lk before production.
-- **Electron installer**: `electron-builder` build started in-session; final `FCAI-Setup.exe` existence/size is reported in
-  `DEVELOPMENT_PROGRESS.md`. If the sandbox blocks Electron binary download, rebuild with `npm --prefix apps/desktop run dist` on a normal network (source is complete and `vite`+`tsc` builds pass).
+- **Electron installer**: built successfully in-session — `FCAI-Setup.exe` (81,042,487 bytes, NSIS) at the project root and in
+  `apps/desktop/release/`; the packaged `win-unpacked` app was launched and verified alive (log file written), then closed.
+  A clean-machine install test (including SmartScreen/code-signing with a company certificate) remains a go-live step.
 - **PostgreSQL**: schema is portable and `docker-compose.yml` is provided, but only SQLite was executed here (no Docker/Postgres on this machine).
 - **Hosted STT/TTS, SMTP, S3**: config fields + browser-native/local fallbacks implemented; no credentials were available to test paid/hosted services. Browser Web Speech requires Chrome/Edge for recognition.
 - **next@14.2.18** emits a deprecation/security advisory from npm (“upgrade to a patched version”). Recommend bumping Next.js within the 14.2.x patched line (or 15.x) at first maintenance window and re-running the build + smoke test. Dependencies were pinned to stable versions available at build time; no `npm audit fix` was blindly applied mid-delivery.

@@ -111,6 +111,13 @@ function showCentralApp() {
 
 function initAutoUpdate() {
   try {
+    // Only initialise when a real update feed URL is configured in package.json build.publish.url;
+    // otherwise log once and skip silently (no update server in this delivery).
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(app.getAppPath(), "package.json"), "utf-8"));
+      const publishUrl = pkg?.build?.publish?.url;
+      if (!publishUrl) { log("Auto-update not configured (no publish URL) — skipping update check."); return; }
+    } catch { /* fall through to updater attempt below */ }
     // electron-updater is optional: only active when a publish URL is configured
     // in package.json ("build.publish.url"). Without it the app simply logs and continues.
     const { autoUpdater } = require("electron-updater") as typeof import("electron-updater");
