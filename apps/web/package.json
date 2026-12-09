@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",
+    "build:hostinger": "prisma generate --schema=prisma/schema.mysql.prisma && next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests/",
