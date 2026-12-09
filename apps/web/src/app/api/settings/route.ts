@@ -16,7 +16,7 @@ export async function GET() {
         OLLAMA_BASE_URL: process.env.OLLAMA_BASE_URL || "http://localhost:11434",
         ANTHROPIC_MODEL: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-5",
         hasAnthropicKey: !!process.env.ANTHROPIC_API_KEY, hasWordpressKey: !!process.env.WORDPRESS_API_KEY,
-        hasSmtp: !!process.env.SMTP_HOST, APP_URL: process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "",
+        hasSmtp: !!process.env.SMTP_HOST, SMTP_HOST: process.env.SMTP_HOST || "", SMTP_PORT: process.env.SMTP_PORT || "", SMTP_USERNAME: process.env.SMTP_USERNAME || "", SMTP_FROM: process.env.SMTP_FROM || "", hasSmtpPassword: !!process.env.SMTP_PASSWORD, APP_URL: process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "",
         INTERVIEW_LINK_BASE: process.env.INTERVIEW_LINK_BASE || "",
       } });
   } catch (e) { return handleError(e); }

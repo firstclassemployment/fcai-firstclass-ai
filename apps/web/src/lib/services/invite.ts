@@ -86,8 +86,11 @@ export async function sendInviteEmail(opts: { to: string; subject: string; text:
     const from = process.env.SMTP_FROM || process.env.SMTP_USERNAME || "FCAI <no-reply@firstclassemployment.com>";
     await transport.sendMail({ from, to: opts.to, subject: opts.subject, text: opts.text, html: opts.html });
     return { sent: true, configured: true, message: `Email invitation sent to ${opts.to}.` };
-  } catch (e) {
-    return { sent: false, configured: true, message: `Email sending failed: ${e instanceof Error ? e.message : String(e)}` };
+  } catch (e: any) {
+    const authFailed = e?.code === "EAUTH" || e?.responseCode === 535;
+    return { sent: false, configured: true, message: authFailed
+      ? "Email sending failed: SMTP authentication rejected by the mail server (535). Check SMTP_PASSWORD in .env is the Hostinger mailbox password for the SMTP_USERNAME account, then restart the server."
+      : `Email sending failed: ${e instanceof Error ? e.message : String(e)}` };
   }
 }
 

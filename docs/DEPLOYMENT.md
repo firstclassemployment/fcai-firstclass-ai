@@ -29,7 +29,7 @@ ports between SQLite and Postgres unchanged. Back up `dev.db` (SQLite) or a `pg_
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | e.g. `http://localhost:11434`, `qwen2.5-coder:7b`. Ollama is reasoning-only (no voice). |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Optional cloud reasoning provider. |
 | `SPEECH_TO_TEXT_API_KEY`, `TEXT_TO_SPEECH_API_KEY` | Reserved for hosted speech providers; blank = browser-native Web Speech (Chrome/Edge). |
-| `SMTP_HOST/PORT/USERNAME/PASSWORD` | Blank = no email sending (links are shown in admin UI). Wire your mailer for production invitations. |
+| `SMTP_HOST/PORT/USERNAME/PASSWORD` (+ `SMTP_FROM`) | Hostinger email defaults: `smtp.hostinger.com` : `587` (STARTTLS; or `465` SSL), username = full mailbox address, password = that mailbox's password, From = `First Class Employment <admin@firstclassemployment.com>`. Blank host = no email sending (links shown in admin UI for manual sending). Verify anytime with `node tests/hostinger-smtp-test.mjs` (reads `apps/web/.env`, sends a test mail to the mailbox itself). Ensure SPF/DKIM for the domain in Hostinger DNS to avoid spam folder placement. |
 | `STORAGE_PROVIDER`, `STORAGE_LOCAL_PATH` | `local` = private `./uploads` (default). Object storage (S3-compatible) fields are reserved: `STORAGE_ACCESS_KEY/SECRET_KEY/BUCKET`. |
 | `WORDPRESS_API_KEY` | Shared secret for the JobApp.lk plugin (`X-FCAI-API-Key`). Rotate in `.env` **and** WordPress settings together. |
 | `INTERVIEW_TOKEN_TTL_HOURS`, `RECORDING_RETENTION_DAYS` | Link validity (default 72h). Retention is enforced operationally — purge old files per your policy. |
