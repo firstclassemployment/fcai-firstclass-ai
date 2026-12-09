@@ -1,0 +1,2 @@
+# Desktop auto-update artifacts (FCAI-Setup.exe, latest.yml, .blockmap) are copied here after each desktop build.
+# This directory is served by GET /api/desktop-updates/[file]. Large binaries are git-ignored.

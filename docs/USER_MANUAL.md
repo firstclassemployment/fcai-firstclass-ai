@@ -68,6 +68,13 @@ Inside FCAI, press **Ctrl + ,** or use the **FCAI → Settings** app menu to ret
 (the menu also provides Reload/Refresh, zoom, and standard Edit commands). Sign in with your staff account — everything
 else works exactly as in the browser.
 
+**Updating the desktop app (single click — no uninstall):** in Settings → **Desktop updates**, press
+*Check for updates*; if a newer version is published, press *Install update* and the app downloads it (progress bar)
+and restarts into the new version by itself. The feed URL defaults to
+`https://fcai.firstclassemployment.com/api/desktop-updates` (served by FCAI itself); for local testing you can set it
+to `http://localhost:3000/api/desktop-updates`. The *check on startup* toggle only controls the automatic startup
+check — the manual buttons always work.
+
 ## Troubleshooting
 - *“Invalid or expired interview link”* → the token expired (default 72h) or was regenerated. Staff: regenerate the link on the interview and resend.
 - *Passport does not match* → check the applicant record's passport number (role permitting) and that the applicant typed it exactly (spaces ignored).

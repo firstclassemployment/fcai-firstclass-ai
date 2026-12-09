@@ -5,6 +5,8 @@ export interface FcaiDesktopSettings {
   accentColor: string;
   logoPath: string;
   showMenuBar: boolean;
+  updateFeedUrl: string;
+  appVersion?: string;
   logPath?: string;
   logoDataUrl?: string | null;
   ok?: boolean;
@@ -19,6 +21,9 @@ export interface FcaiDesktopBridge {
   chooseLogo: () => Promise<{ ok: boolean; canceled?: boolean; error?: string; logoPath?: string; logoDataUrl?: string | null }>;
   clearLogo: () => Promise<{ ok: boolean; error?: string; logoDataUrl?: string | null }>;
   refreshApp: () => Promise<{ ok: boolean }>;
+  checkForUpdates: () => Promise<{ ok: boolean; currentVersion: string; updateAvailable?: boolean; version?: string; error?: string }>;
+  installUpdate: () => Promise<{ ok: boolean; error?: string }>;
+  onUpdateEvent: (cb: (event: any) => void) => () => void;
   getServerLogo: () => Promise<{ ok: boolean; logoDataUrl: string | null }>;
   syncLogoToServer: () => Promise<{ ok: boolean; error?: string }>;
   openLogFolder: () => Promise<{ ok: boolean; error?: string; folder?: string }>;

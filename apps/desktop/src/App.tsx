@@ -36,6 +36,12 @@ export default function App() {
   const [accent, setAccent] = useState(DEFAULT_ACCENT);
   const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null);
   const [serverLogo, setServerLogo] = useState<string | null>(null);
+  const [updateFeedUrl, setUpdateFeedUrl] = useState("https://fcai.firstclassemployment.com/api/desktop-updates");
+  const [appVersion, setAppVersion] = useState("");
+  const [updState, setUpdState] = useState<"idle" | "checking" | "available" | "downloading" | "downloaded" | "uptodate" | "error">("idle");
+  const [updVersion, setUpdVersion] = useState("");
+  const [updProgress, setUpdProgress] = useState(0);
+  const [updMsg, setUpdMsg] = useState("");
   const [logPath, setLogPath] = useState("");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -51,17 +57,27 @@ export default function App() {
     if (typeof c?.accentColor === "string" && /^#[0-9a-fA-F]{6}$/.test(c.accentColor)) setAccent(c.accentColor);
     if ("logoDataUrl" in c) setLogoDataUrl(c.logoDataUrl || null);
     if (c?.logPath) setLogPath(c.logPath);
+    if (typeof c?.updateFeedUrl === "string" && c.updateFeedUrl) setUpdateFeedUrl(c.updateFeedUrl);
+    if (typeof c?.appVersion === "string" && c.appVersion) setAppVersion(c.appVersion);
   }
 
   useEffect(() => {
     bridge?.getConfig().then(applyConfig).catch(() => null);
     // Also fetch the central (server) branding logo so startup shows the uploaded company logo, not the FCE tile.
     bridge?.getServerLogo().then((r) => { if (r?.logoDataUrl) setServerLogo(r.logoDataUrl); }).catch(() => null);
+    const unsub = bridge?.onUpdateEvent?.((e: any) => {
+      if (e?.type === "available") { setUpdState("available"); setUpdVersion(String(e.version || "")); setUpdMsg(`Version ${e.version} is available.`); }
+      if (e?.type === "not-available") { setUpdState((s) => (s === "checking" ? "uptodate" : s)); }
+      if (e?.type === "progress") { setUpdState("downloading"); setUpdProgress(Math.round(e.percent || 0)); }
+      if (e?.type === "downloaded") { setUpdState("downloaded"); setUpdVersion(String(e.version || updVersion)); setUpdMsg(`Version ${e.version || ""} downloaded — click Install to restart and update.`); }
+      if (e?.type === "error") { setUpdState("error"); setUpdMsg(String(e.message || "Update error (see log folder).")); }
+    });
+    return () => { try { unsub?.(); } catch { /* noop */ } };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function persist(): Promise<boolean> {
-    const saved = await bridge?.saveConfig({ serverUrl: url.trim(), openDirectly, checkUpdates, accentColor: accent, showMenuBar });
+    const saved = await bridge?.saveConfig({ serverUrl: url.trim(), openDirectly, checkUpdates, accentColor: accent, showMenuBar, updateFeedUrl: updateFeedUrl.trim() });
     if (saved && !saved.ok) { setErr(saved.error || "Could not save settings."); return false; }
     if (saved) applyConfig(saved);
     return true;
@@ -129,6 +145,29 @@ export default function App() {
       if (restored) applyConfig(restored);
       setMsg("Settings reset to defaults ✓");
     } catch (e: any) { setErr(String(e?.message || e)); }
+  }
+
+  async function checkForUpdates() {
+    setUpdState("checking"); setUpdMsg("Checking for updates…"); setUpdProgress(0);
+    // Persist the feed URL first so the check uses exactly what's on screen.
+    await persist().catch(() => null);
+    try {
+      const r = await bridge?.checkForUpdates();
+      if (!r) { setUpdState("error"); setUpdMsg("Updater unavailable in this preview."); return; }
+      if (r.currentVersion) setAppVersion(r.currentVersion);
+      if (!r.ok) { setUpdState("error"); setUpdMsg(r.error || "Update check failed."); return; }
+      if (r.updateAvailable) { setUpdState("available"); setUpdVersion(r.version || ""); setUpdMsg(`Version ${r.version} is available — click Install update (single click, no uninstall).`); }
+      else { setUpdState("uptodate"); setUpdMsg(`You're up to date (v${r.currentVersion}).`); }
+    } catch (e: any) { setUpdState("error"); setUpdMsg(String(e?.message || e)); }
+  }
+
+  async function installUpdate() {
+    setUpdState("downloading"); setUpdProgress(0); setUpdMsg("Downloading update…");
+    try {
+      const r = await bridge?.installUpdate();
+      if (r && !r.ok) { setUpdState("error"); setUpdMsg(r.error || "Download failed."); }
+      // On success the app restarts itself into the new version (quitAndInstall).
+    } catch (e: any) { setUpdState("error"); setUpdMsg(String(e?.message || e)); }
   }
 
   async function openLogFolder() {
@@ -228,6 +267,35 @@ export default function App() {
               <p style={{ fontSize: 12, color: "#94a3b8", marginTop: 8 }}>First Class gold is the default (#c9a227). Colour applies to this Settings screen branding and buttons on this computer; the FCAI web system keeps its own First Class Employment branding.</p>
             </div>
           </div>
+        </section>
+
+        <section style={{ ...card, marginTop: 16 }}>
+          <h2 style={{ marginTop: 0, color: "#1e3a8a" }}>🔄 Desktop updates (single-click)</h2>
+          <p style={{ color: "#64748b", fontSize: 13, marginTop: 0 }}>
+            Current version: <strong>{appVersion || "—"}</strong>. Updates are served by FCAI itself — no uninstall/reinstall needed:
+            press <strong>Check for updates</strong>, then <strong>Install update</strong> and the app restarts into the new version.
+          </p>
+          <label style={{ display: "block", marginTop: 10 }}>
+            <span style={label}>Update feed URL</span>
+            <input value={updateFeedUrl} onChange={(e) => setUpdateFeedUrl(e.target.value)} placeholder="https://fcai.firstclassemployment.com/api/desktop-updates" style={input} />
+          </label>
+          <p style={{ fontSize: 12, color: "#94a3b8", marginTop: 6 }}>Local testing: use <code>http://localhost:3000/api/desktop-updates</code> while the FCAI server runs on this PC. Save settings to apply a changed feed.</p>
+          {updMsg && <div style={{ background: updState === "error" ? "#fef2f2" : "#ecfdf5", border: `1px solid ${updState === "error" ? "#fecaca" : "#a7f3d0"}`, color: updState === "error" ? "#991b1b" : "#065f46", borderRadius: 8, padding: "10px 12px", fontSize: 14, marginTop: 12 }}>{updMsg}</div>}
+          {updState === "downloading" && (
+            <div style={{ height: 12, borderRadius: 999, background: "#e2e8f0", overflow: "hidden", marginTop: 12 }}>
+              <div style={{ height: "100%", width: `${updProgress}%`, background: accent, transition: "width .2s" }} />
+            </div>
+          )}
+          <div style={{ display: "flex", gap: 10, marginTop: 14, flexWrap: "wrap" }}>
+            <button type="button" onClick={checkForUpdates} disabled={!bridge || updState === "checking" || updState === "downloading"} style={btnSecondary}>
+              {updState === "checking" ? "Checking…" : "Check for updates"}
+            </button>
+            <button type="button" onClick={installUpdate} disabled={!bridge || (updState !== "available" && updState !== "downloaded")}
+              style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: accent, color: onAccent, fontWeight: 800, cursor: "pointer", flex: 1 }}>
+              {updState === "downloading" ? `Installing… ${updProgress}%` : updState === "downloaded" ? "Restart & install update" : updVersion ? `Install update v${updVersion} (single click)` : "Install update"}
+            </button>
+          </div>
+          <p style={{ fontSize: 12, color: "#94a3b8", marginTop: 10 }}>Tip: after publishing a new desktop build on the server, staff just open Settings → Check for updates → Install update here.</p>
         </section>
 
         <section style={{ ...card, marginTop: 16, paddingTop: 20, paddingBottom: 20 }}>

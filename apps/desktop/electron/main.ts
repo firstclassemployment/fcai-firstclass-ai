@@ -29,6 +29,8 @@ interface FcaiSettings {
   logoPath: string;
   /** Menu-bar visibility toggle (default shown). */
   showMenuBar: boolean;
+  /** electron-updater generic feed URL (FCAI serves /api/desktop-updates/*). Local test: http://localhost:3000/api/desktop-updates */
+  updateFeedUrl: string;
 }
 const DEFAULT_SETTINGS: FcaiSettings = {
   serverUrl: DEFAULT_URL,
@@ -37,6 +39,7 @@ const DEFAULT_SETTINGS: FcaiSettings = {
   accentColor: "#c9a227",
   logoPath: "",
   showMenuBar: true,
+  updateFeedUrl: "https://fcai.firstclassemployment.com/api/desktop-updates",
 };
 
 let mainWindow: BrowserWindow | null = null;
@@ -66,6 +69,8 @@ function loadSettings(): FcaiSettings {
     if (typeof merged.accentColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(merged.accentColor)) merged.accentColor = DEFAULT_SETTINGS.accentColor;
     if (typeof merged.logoPath !== "string" || /[/\\]/.test(merged.logoPath)) merged.logoPath = "";
     merged.showMenuBar = merged.showMenuBar !== false;
+    if (typeof merged.updateFeedUrl !== "string" || merged.updateFeedUrl.trim() === "") merged.updateFeedUrl = DEFAULT_SETTINGS.updateFeedUrl;
+    else merged.updateFeedUrl = merged.updateFeedUrl.trim().replace(/\/$/, "");
     return merged;
   } catch { /* no config yet */ }
   return { ...DEFAULT_SETTINGS };
@@ -234,28 +239,42 @@ function showCentralApp() {
   });
 }
 
-function initAutoUpdate() {
+let updaterReady = false;
+function sendUpdateEvent(payload: Record<string, unknown>) {
+  try { mainWindow?.webContents.send("fcai:update-event", payload); } catch { /* window gone */ }
+}
+function configureUpdater(): any | null {
   try {
-    if (!settings.checkUpdates) {
-      log("Auto-update check disabled in Settings — skipping.");
-      return;
-    }
-    // Only initialise when a real update feed URL is configured in package.json build.publish.url;
-    // otherwise skip silently (no update server in this delivery).
-    try {
-      const pkg = JSON.parse(fs.readFileSync(path.join(app.getAppPath(), "package.json"), "utf-8"));
-      const publishUrl = pkg?.build?.publish?.url;
-      if (!publishUrl) { log("Auto-update enabled in Settings but no publish URL is configured — skipping."); return; }
-    } catch { /* fall through to updater attempt below */ }
     const { autoUpdater } = require("electron-updater") as typeof import("electron-updater");
-    autoUpdater.logger = null;
-    autoUpdater.autoDownload = false;
-    autoUpdater.on("error", (err) => log(`Auto-update error: ${String(err)}`));
-    autoUpdater.on("update-available", (info) => log(`Update available: ${info.version}`));
-    void autoUpdater.checkForUpdates().catch((e) => log(`Auto-update check skipped: ${String(e)}`));
+    if (!updaterReady) {
+      autoUpdater.logger = null;
+      autoUpdater.autoDownload = false;
+      try { (autoUpdater as any).autoVerifyUpdateCodeSignature = false; } catch { /* older versions */ }
+      autoUpdater.on("update-available", (info: any) => { log(`Update available: ${info.version}`); sendUpdateEvent({ type: "available", version: info.version }); });
+      autoUpdater.on("update-not-available", (info: any) => { log(`No update available (current ${app.getVersion()}, latest ${info?.version || "?"})`); sendUpdateEvent({ type: "not-available", version: info?.version }); });
+      autoUpdater.on("download-progress", (p: any) => sendUpdateEvent({ type: "progress", percent: Math.round(p?.percent || 0), transferred: p?.transferred, total: p?.total }));
+      autoUpdater.on("update-downloaded", (info: any) => { log(`Update downloaded: ${info.version} — ready to install.`); sendUpdateEvent({ type: "downloaded", version: info.version }); });
+      autoUpdater.on("error", (err: any) => { log(`Auto-update error: ${String(err?.message || err)}`); sendUpdateEvent({ type: "error", message: String(err?.message || err) }); });
+      updaterReady = true;
+    }
+    if (settings.updateFeedUrl) {
+      autoUpdater.setFeedURL({ provider: "generic", url: settings.updateFeedUrl });
+    }
+    return autoUpdater;
   } catch (e) {
     log(`Auto-update unavailable: ${String(e)}`);
+    return null;
   }
+}
+function initAutoUpdate() {
+  if (!settings.checkUpdates) {
+    log("Auto-update check disabled in Settings — skipping startup check (manual single-click check still available).");
+    return;
+  }
+  const up = configureUpdater();
+  if (!up) return;
+  if (!settings.updateFeedUrl) { log("Auto-update enabled but no update feed URL configured — skipping."); return; }
+  void up.checkForUpdates().catch((e: any) => log(`Auto-update check skipped: ${String(e?.message || e)}`));
 }
 
 app.whenReady().then(() => {
@@ -268,7 +287,7 @@ app.whenReady().then(() => {
 
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 
-ipcMain.handle("fcai:get-config", () => ({ ...settings, logPath: logFile(), logoDataUrl: logoDataUrl() }));
+ipcMain.handle("fcai:get-config", () => ({ ...settings, logPath: logFile(), logoDataUrl: logoDataUrl(), appVersion: app.getVersion() }));
 ipcMain.handle("fcai:log-path", () => logFile());
 ipcMain.handle("fcai:save-config", (_event, input: any) => {
   // Accept either a full settings object (current UI) or a bare URL string (back-compat).
@@ -281,6 +300,7 @@ ipcMain.handle("fcai:save-config", (_event, input: any) => {
         accentColor: typeof input?.accentColor === "string" && /^#[0-9a-fA-F]{6}$/.test(input.accentColor) ? input.accentColor : settings.accentColor,
         logoPath: settings.logoPath,
         showMenuBar: input?.showMenuBar !== false,
+        updateFeedUrl: typeof input?.updateFeedUrl === "string" && input.updateFeedUrl.trim() !== "" ? input.updateFeedUrl.trim().replace(/\/$/, "") : settings.updateFeedUrl,
       };
   const cleaned = next.serverUrl.trim().replace(/\/$/, "");
   if (!/^https?:\/\//i.test(cleaned)) return { ok: false, error: "Enter a valid http(s) URL, e.g. https://fcai.firstclassemployment.com" };
@@ -288,6 +308,7 @@ ipcMain.handle("fcai:save-config", (_event, input: any) => {
     persistSettings({ ...next, serverUrl: cleaned });
     mainWindow?.setMenuBarVisibility(settings.showMenuBar);
     buildMenu(); // refresh Menu Bar checkbox state
+    configureUpdater(); // apply any changed update feed URL immediately
     log(`Settings saved: serverUrl=${centralUrl} openDirectly=${settings.openDirectly} checkUpdates=${settings.checkUpdates} accent=${settings.accentColor} menuBar=${settings.showMenuBar}`);
     return { ok: true, ...settings, logoDataUrl: logoDataUrl() };
   } catch (e) {
@@ -368,6 +389,37 @@ ipcMain.handle("fcai:sync-logo-to-server", async () => {
     return { ok: true };
   } catch (e) {
     return { ok: false, error: String(e) };
+  }
+});
+ipcMain.handle("fcai:check-updates", async () => {
+  const currentVersion = app.getVersion();
+  const up = configureUpdater();
+  if (!up) return { ok: false, currentVersion, error: "Updater is unavailable in this build." };
+  if (!settings.updateFeedUrl) return { ok: false, currentVersion, error: "No update feed URL configured (Settings → Desktop updates)." };
+  try {
+    const r: any = await up.checkForUpdates();
+    const latestVersion = r?.updateInfo?.version ? String(r.updateInfo.version) : undefined;
+    const available = typeof r?.isUpdateAvailable === "boolean" ? r.isUpdateAvailable : !!(latestVersion && latestVersion !== currentVersion);
+    log(`Manual update check: current=${currentVersion} latest=${latestVersion || "?"} available=${available} feed=${settings.updateFeedUrl}`);
+    return { ok: true, currentVersion, updateAvailable: available, version: latestVersion };
+  } catch (e: any) {
+    const msg = String(e?.message || e);
+    log(`Manual update check failed: ${msg}`);
+    const hint = /404|not found/i.test(msg) ? " The update feed is not published at this URL yet (deploy FCAI to fcai.firstclassemployment.com, or for local testing set the feed to http://localhost:3000/api/desktop-updates)." : "";
+    return { ok: false, currentVersion, error: `${msg}${hint}` };
+  }
+});
+ipcMain.handle("fcai:install-update", async () => {
+  const up = configureUpdater();
+  if (!up) return { ok: false, error: "Updater is unavailable in this build." };
+  try {
+    log("Single-click update: downloading update…");
+    await up.downloadUpdate();
+    log("Update downloaded — restarting to install (single-click update)…");
+    setTimeout(() => { try { up.quitAndInstall(false, true); } catch (e) { log(`quitAndInstall failed: ${String(e)}`); } }, 300);
+    return { ok: true };
+  } catch (e: any) {
+    return { ok: false, error: String(e?.message || e) };
   }
 });
 ipcMain.handle("fcai:refresh-app", () => {

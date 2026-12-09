@@ -1,6 +1,6 @@
 {
   "name": "fcai-desktop",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "FCAI - First Class AI desktop application for First Class Employment (Private) Limited",
   "author": "First Class Employment (Private) Limited",
@@ -44,6 +44,6 @@
       "shortcutName": "FCAI - First Class AI",
       "artifactName": "FCAI-Setup.${ext}"
     },
-    "publish": { "provider": "generic", "url": "" }
+    "publish": { "provider": "generic", "url": "https://fcai.firstclassemployment.com/api/desktop-updates" }
   }
 }

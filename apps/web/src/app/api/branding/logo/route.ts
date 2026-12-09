@@ -8,7 +8,8 @@ export async function GET() {
   return new Response(new Uint8Array(logo.buffer), {
     headers: {
       "Content-Type": logo.mime,
-      "Cache-Control": "public, max-age=3600",
+      // Must-revalidate: a newly uploaded logo must appear immediately everywhere (no stale FCE tile for an hour).
+      "Cache-Control": "no-cache, must-revalidate",
       ...(meta ? { "X-Logo-Updated-At": meta.updatedAt } : {}),
     },
   });

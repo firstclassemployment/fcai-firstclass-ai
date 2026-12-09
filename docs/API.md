@@ -62,6 +62,15 @@ Every call **rotates the secure link first** (previous link stops working) and r
 - `GET/POST /api/esms/delivery-report?campaignId=&msisdn=&status=1|2|3|4` — public Dialog callback (§3.1.4; 1 submitted, 2 submission-failed, 3 delivered, 4 failed). Appends an audit entry with masked number; returns no sensitive data. Set `ESMS_DELIVERY_REPORT_URL=https://fcai.firstclassemployment.com/api/esms/delivery-report` to enable.
 Optional custom `message` may contain `{link}` / `{reference}` placeholders. Closed/cancelled interviews are rejected (400).
 
+## Desktop update feed (public, GET)
+`GET /api/desktop-updates/latest.yml` · `GET /api/desktop-updates/FCAI-Setup.exe` · `GET /api/desktop-updates/FCAI-Setup.exe.blockmap`
+— serves electron-updater generic-provider artifacts from `DESKTOP_UPDATE_DIR` (default `<server>/desktop-updates/`).
+Publish flow: build desktop (`npm --prefix apps/desktop run dist`), copy `release/latest.yml`, `FCAI-Setup.exe` and
+`FCAI-Setup.exe.blockmap` into the server’s `desktop-updates/` directory. Desktop Settings default feed:
+`https://fcai.firstclassemployment.com/api/desktop-updates` (local test: `http://localhost:3000/api/desktop-updates`).
+`GET /api/branding/logo` (public) serves the uploaded central logo (404 when none); upload via
+`POST /api/settings/branding-logo` (multipart, `settings:manage`) / `DELETE` to remove.
+
 ## AI
 `GET /api/ai/health` — provider status (Ollama model list / Anthropic key presence / mock notice). No auth (reveals no secrets).
 

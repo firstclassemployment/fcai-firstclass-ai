@@ -70,9 +70,14 @@ Set secure cookies automatically in production (`NODE_ENV=production`).
 ## 4. Windows desktop app
 `FCAI-Setup.exe` (built by electron-builder, NSIS): install per-user, create shortcuts “FCAI - First Class AI”.
 On first launch enter the central URL (HTTPS in production), Test connection, Save & open. Rebuild after changes:
-`cd apps/desktop && npm install && npm run dist`. Auto-update uses electron-updater **only if** you set a real
-`build.publish.url` (generic HTTPS update feed) and rebuilt — by default it logs and does nothing, which is intentional
-(no update server exists in this delivery). Code-sign the installer with your company certificate for SmartScreen trust.
+`cd apps/desktop && npm install && npm run dist`. **Single-click in-app updates:** the build publishes to a generic
+feed at `https://fcai.firstclassemployment.com/api/desktop-updates`, which FCAI itself serves via
+`GET /api/desktop-updates/[latest.yml|FCAI-Setup.exe|FCAI-Setup.exe.blockmap]` from `<server>/desktop-updates/`
+(env `DESKTOP_UPDATE_DIR` overrides the directory). After each desktop build, copy `release/latest.yml`,
+`FCAI-Setup.exe` and the `.blockmap` into that directory on the server (bump `version` in `apps/desktop/package.json`
+first) — staff then use Settings → Desktop updates → *Check for updates* → *Install update* (or enable the
+startup check). For local testing set a PC’s feed URL to `http://localhost:3000/api/desktop-updates`.
+Code-sign the installer with your company certificate for SmartScreen trust.
 
 ## 5. Operations checklist
 - Change the `admin@firstclassemployment.com` password (and all seeded demo passwords) immediately after first sign-in; disable unused demo accounts.
