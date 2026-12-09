@@ -21,9 +21,13 @@ Your sidebar only shows modules your role may use.
    **fresh secure link** (previous links stop working): **Email** via the server's SMTP settings (if SMTP isn't
    configured yet, FCAI prepares the message/link for you to copy); **WhatsApp (no API)** prepares a `wa.me`
    message on the applicant's number for you to open and press send in WhatsApp — no WhatsApp API or key needed;
-   **SMS** opens the eSMS dialog — choose **Dialog eSMS** (enter your API **username & password**, optional sender
-   mask) or **e-SMS.lk** (Bearer API token + approved sender ID), confirm the phone/message, and send. SMS
-   credentials are used for that single send only and are never saved in FCAI. You can also write a custom
+   **SMS** opens the eSMS dialog — choose **Dialog eSMS** (API **username & password**, optional sender
+   mask) or **e-SMS.lk** (Bearer API token + approved sender ID), confirm the phone/message, and send. If the
+   server has Dialog defaults configured (`DIALOG_ESMS_*` in `.env`: username `firstclassAPI`, approved masks
+   **FIRST CLASS** and **Jobapp.lk**), the dialog pre-fills them and you may leave the password blank.
+   Per-send credentials are used for that single send only and are never saved by the dialog; server `.env`
+   credentials live only in the git-ignored server environment file. Email sends from
+   `info@firstclassemployment.com` via Hostinger SMTP (`smtp.hostinger.com:587`, configured in `.env`). You can also write a custom
    message using `{link}` and `{reference}` placeholders.
 4. **While they interview:** status moves LINK_GENERATED → STARTED → IN_PROGRESS on the Interviews list.
 5. **Review:** open the interview → *Responses & Evaluation*: read each answer, AI scores (0–100 per criterion),

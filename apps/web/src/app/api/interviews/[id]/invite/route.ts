@@ -71,9 +71,9 @@ export async function POST(req: Request, ctx: { params: { id: string } }) {
       if (!token) return fail("Enter your e-SMS.lk API token in the SMS dialog.", 400);
       result = await sendSmsEsmsLk({ token, phone, message, senderId: String(b.senderId || ""), baseUrl: b.gatewayUrl ? String(b.gatewayUrl) : undefined });
     } else {
-      const username = String(b.username || "").trim();
-      const password = String(b.password || "");
-      if (!username || !password) return fail("Enter your Dialog eSMS API username and password in the SMS dialog.", 400);
+      const username = String(b.username || process.env.DIALOG_ESMS_USERNAME || "").trim();
+      const password = String(b.password || process.env.DIALOG_ESMS_PASSWORD || "");
+      if (!username || !password) return fail("Enter your Dialog eSMS API username and password in the SMS dialog (or configure DIALOG_ESMS_USERNAME/PASSWORD on the server).", 400);
       result = await sendSmsDialog({ username, password, phone, message, sourceAddress: b.sourceAddress ? String(b.sourceAddress) : undefined, baseUrl: b.gatewayUrl ? String(b.gatewayUrl) : undefined, paymentMethod: b.paymentMethod === 4 ? 4 : 0 });
     }
     await audit(u.id, result.sent ? "INVITE_SMS_SENT" : "INVITE_SMS_FAILED", "Interview", interview.id, `${reference} via ${provider} to ${maskPhone(phone)}${result.campaignId ? ` campaign ${result.campaignId}` : ""}${(result as any).transactionId ? ` txn ${(result as any).transactionId}` : ""}`);

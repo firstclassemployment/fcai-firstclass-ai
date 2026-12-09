@@ -138,6 +138,11 @@ export const DIALOG_ESMS_ERRORS: Record<string, string> = {
 };
 function dialogErrText(code: unknown, comment?: string): string {
   const key = String(code ?? "");
+  // check-transaction returns code 102 with a "No campaign found..." comment for unknown IDs
+  // (verified live) — that means authentication succeeded; don't misreport it as a bad account.
+  if (/no campaign found/i.test(comment || "")) {
+    return `Dialog eSMS authenticated successfully, but no campaign exists for that transaction ID yet. (Provider: ${comment})`;
+  }
   const friendly = DIALOG_ESMS_ERRORS[key];
   return friendly ? `${friendly}${comment ? ` (Provider: ${comment})` : ""}` : (comment || "unknown provider error");
 }
@@ -173,13 +178,17 @@ async function dialogLogin(loginUrl: string, username: string, password: string)
 
 export interface DialogSendResult { sent: boolean; message: string; campaignId?: string; transactionId?: string }
 
-export async function sendSmsDialog(opts: { username: string; password: string; phone: string; message: string; sourceAddress?: string; baseUrl?: string; paymentMethod?: number }): Promise<DialogSendResult> {
+export async function sendSmsDialog(opts: { username?: string; password?: string; phone: string; message: string; sourceAddress?: string; baseUrl?: string; paymentMethod?: number }): Promise<DialogSendResult> {
+  const username = opts.username || process.env.DIALOG_ESMS_USERNAME || "";
+  const password = opts.password || process.env.DIALOG_ESMS_PASSWORD || "";
+  if (!username || !password) return { sent: false, message: "Dialog eSMS credentials are missing — enter the API username/password in the SMS dialog, or set DIALOG_ESMS_USERNAME/DIALOG_ESMS_PASSWORD in the server .env." };
+  opts = { ...opts, username, password, sourceAddress: opts.sourceAddress || process.env.DIALOG_ESMS_MASK || undefined };
   const { loginUrl, sendBase } = dialogHosts(opts.baseUrl);
   const mobile = normalizeMsisdn9(opts.phone);
   if (!/^7\d{8}$/.test(mobile)) return { sent: false, message: `Phone number "${opts.phone}" could not be normalised to a Sri Lankan mobile (expected 07XXXXXXXX).` };
-  const cacheKey = sha256Hex(`${opts.username}:${opts.password}`);
+  const cacheKey = sha256Hex(`${username}:${password}`);
   try {
-    let login = await dialogLogin(loginUrl, opts.username, opts.password);
+    let login = await dialogLogin(loginUrl, username, password);
     if (!login.token) return { sent: false, message: login.message || "Dialog eSMS login failed." };
     for (let attempt = 0; attempt < 2; attempt++) {
       const transactionId = `${Date.now()}${Math.floor(Math.random() * 900 + 100)}`;
@@ -206,7 +215,7 @@ export async function sendSmsDialog(opts: { username: string; password: string; 
       const tokenExpired = ["100", "105", "106"].includes(code) || /token expired/i.test(String(sent?.comment || ""));
       if (tokenExpired && attempt === 0) {
         dialogTokenCache.delete(cacheKey);
-        const relogin = await dialogLogin(loginUrl, opts.username, opts.password);
+        const relogin = await dialogLogin(loginUrl, username, password);
         if (!relogin.token) return { sent: false, message: relogin.message || "Dialog eSMS re-login failed.", transactionId };
         login = relogin;
         continue; // retry once with a FRESH transaction_id (error 104 otherwise)
@@ -220,11 +229,15 @@ export async function sendSmsDialog(opts: { username: string; password: string; 
 }
 
 /** §3.1.3 Check campaign status by transaction_id (POST /api/v2/sms/check-transaction). */
-export async function checkDialogTransaction(opts: { username: string; password: string; transactionId: string; baseUrl?: string }): Promise<{ ok: boolean; campaignStatus?: string; message: string }> {
+export async function checkDialogTransaction(opts: { username?: string; password?: string; transactionId: string; baseUrl?: string }): Promise<{ ok: boolean; campaignStatus?: string; message: string }> {
+  const username = opts.username || process.env.DIALOG_ESMS_USERNAME || "";
+  const password = opts.password || process.env.DIALOG_ESMS_PASSWORD || "";
+  if (!username || !password) return { ok: false, message: "Dialog eSMS credentials are missing — enter them or set DIALOG_ESMS_USERNAME/DIALOG_ESMS_PASSWORD in the server .env." };
+  opts = { ...opts, username, password };
   const { loginUrl, sendBase } = dialogHosts(opts.baseUrl);
-  const cacheKey = sha256Hex(`${opts.username}:${opts.password}`);
+  const cacheKey = sha256Hex(`${username}:${password}`);
   try {
-    let login = await dialogLogin(loginUrl, opts.username, opts.password);
+    let login = await dialogLogin(loginUrl, username, password);
     if (!login.token) return { ok: false, message: login.message || "Dialog eSMS login failed." };
     for (let attempt = 0; attempt < 2; attempt++) {
       const res = await fetch(`${sendBase}/api/v2/sms/check-transaction`, {
@@ -241,7 +254,7 @@ export async function checkDialogTransaction(opts: { username: string; password:
       const code = String(j?.errCode ?? res.status);
       if (["100", "105", "106"].includes(code) && attempt === 0) {
         dialogTokenCache.delete(cacheKey);
-        const relogin = await dialogLogin(loginUrl, opts.username, opts.password);
+        const relogin = await dialogLogin(loginUrl, username, password);
         if (!relogin.token) return { ok: false, message: relogin.message || "Dialog eSMS re-login failed." };
         login = relogin;
         continue;

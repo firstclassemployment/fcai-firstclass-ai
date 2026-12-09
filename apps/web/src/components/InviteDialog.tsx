@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { apiPost } from "@/lib/client";
+import { apiPost, apiGet } from "@/lib/client";
 import { Modal, Field, TextInput, TextArea, SelectInput, FormError, Alert, btnPrimary, btnSecondary, CopyButton } from "./ui";
 
 export interface InviteInterview {
@@ -29,6 +29,8 @@ export default function InviteDialog({ interview, open, onClose }: { interview: 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [result, setResult] = useState<any>(null);
+  const [serverMasks, setServerMasks] = useState<string[]>([]);
+  const [hasServerDialogPassword, setHasServerDialogPassword] = useState(false);
 
   useEffect(() => {
     if (open && interview) {
@@ -39,6 +41,15 @@ export default function InviteDialog({ interview, open, onClose }: { interview: 
       setResult(null);
       setErr("");
       setPassword("");
+      // Prefill Dialog defaults configured on the server (.env): username + approved masks.
+      apiGet("/api/settings").then((d: any) => {
+        const f = d?.envFlags || {};
+        if (f.dialogEsmsUsername) setUsername((prev) => prev || f.dialogEsmsUsername);
+        const masks: string[] = Array.isArray(f.dialogEsmsMasks) ? f.dialogEsmsMasks : [];
+        setServerMasks(masks);
+        setHasServerDialogPassword(!!f.hasDialogEsmsPassword);
+        if (masks.length) setSenderId((prev) => prev || masks[0]);
+      }).catch(() => null);
     }
   }, [open, interview]);
 
@@ -116,11 +127,12 @@ export default function InviteDialog({ interview, open, onClose }: { interview: 
                 <Field label="Dialog eSMS API username" hint="API users keep their original username (portal users now use username-web).">
                   <TextInput value={username} onChange={e => setUsername(e.target.value)} placeholder="947xxxxxxxx" autoComplete="off" />
                 </Field>
-                <Field label="Dialog eSMS API password">
-                  <TextInput type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="off" />
+                <Field label="Dialog eSMS API password" hint={hasServerDialogPassword ? "Leave blank to use the server-saved password (.env)." : undefined}>
+                  <TextInput type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="off" placeholder={hasServerDialogPassword ? "•••••••• (saved on server)" : ""} />
                 </Field>
-                <Field label="Sender mask / source address (optional, max 11 chars)">
-                  <TextInput value={senderId} onChange={e => setSenderId(e.target.value)} placeholder="FCE" />
+                <Field label="Sending mask / source address (optional, max 11 chars)" hint={serverMasks.length ? `Approved masks on this account: ${serverMasks.join(", ")}` : undefined}>
+                  <TextInput value={senderId} onChange={e => setSenderId(e.target.value)} placeholder="FIRST CLASS" list="fcai-dialog-masks" />
+                  <datalist id="fcai-dialog-masks">{serverMasks.map((m) => <option key={m} value={m} />)}</datalist>
                 </Field>
               </>
             ) : (

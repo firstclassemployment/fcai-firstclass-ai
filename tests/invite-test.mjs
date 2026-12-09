@@ -41,9 +41,10 @@ console.log(" SMS-ESMSLK:", JSON.stringify(sms2.j.data).slice(0, 300));
 check("sms esmslk fake token -> graceful failure", sms2.status === 200 && sms2.j.data?.sent === false);
 check("esmslk response never echoes token", !JSON.stringify(sms2.j).includes("fake-token-123"));
 
-// SMS without credentials -> 400 from dialog validation
-const sms3 = await req(`/api/interviews/${id}/invite`, { method: "POST", body: { channel: "sms", provider: "dialog", phone: "0771234567" } });
-check("sms without username/password -> 400", sms3.status === 400, `status=${sms3.status}`);
+// NOTE: the "no credentials in body" case is intentionally NOT exercised here anymore:
+// on the production server DIALOG_ESMS_* defaults are configured in .env, so that path
+// would fall back to the real account and SEND a real SMS. It is verified separately
+// via the no-cost check-transaction probe (see docs/TESTING_REPORT.md).
 
 // Audit trail exists without secrets
 const audit = await req("/api/audit?pageSize=10&q=INVITE");

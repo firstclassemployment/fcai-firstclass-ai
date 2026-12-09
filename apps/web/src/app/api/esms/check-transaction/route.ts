@@ -14,9 +14,9 @@ export async function POST(req: Request) {
     const b = await jsonBody(req);
     const transactionId = String(b.transactionId || b.transaction_id || "").trim();
     if (!transactionId || !/^\d{1,18}$/.test(transactionId)) return fail("transactionId (1-18 digits, returned when the SMS was sent) is required.", 400);
-    const username = String(b.username || "").trim();
-    const password = String(b.password || "");
-    if (!username || !password) return fail("Enter your Dialog eSMS API username and password.", 400);
+    const username = String(b.username || process.env.DIALOG_ESMS_USERNAME || "").trim();
+    const password = String(b.password || process.env.DIALOG_ESMS_PASSWORD || "");
+    if (!username || !password) return fail("Enter your Dialog eSMS API username and password (or configure them on the server).", 400);
     const result = await checkDialogTransaction({ username, password, transactionId, baseUrl: b.gatewayUrl ? String(b.gatewayUrl) : undefined });
     await audit(u.id, "ESMS_CHECK_TRANSACTION", "SmsCampaign", transactionId, result.campaignStatus || result.message.slice(0, 120));
     return ok({ transactionId, ...result });
