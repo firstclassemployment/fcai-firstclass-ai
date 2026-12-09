@@ -1,0 +1,16 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: light; }
+body { @apply bg-slate-50 text-slate-800 antialiased; font-family: Inter, ui-sans-system, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+input, select, textarea { @apply text-sm; }
+@media print {
+  .no-print { display: none !important; }
+  body { background: white; }
+  #print-report { box-shadow: none !important; border: none !important; }
+}
+@keyframes sarahPulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+.sarah-speaking { animation: sarahPulse 1.1s ease-in-out infinite; }
+@keyframes waveBar { 0%,100% { height: 8px; } 50% { height: 26px; } }
+.wave-bar { animation: waveBar 0.9s ease-in-out infinite; }

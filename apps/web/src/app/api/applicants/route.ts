@@ -1,0 +1,42 @@
+
+import { prisma } from "@/lib/prisma";
+import { ok, fail, handleError, jsonBody, pagination, guard } from "@/lib/api";
+import { audit, maskPassport } from "@/lib/auth";
+import { hasPermission } from "@/lib/rbac";
+import { nextApplicantCode } from "@/lib/interview-ref";
+const s = (v: any): any => (v === "" || v === undefined || v === null ? undefined : String(v));
+const INCLUDE = { employer: true, country: true, job: true, _count: { select: { interviews: true, documents: true } } } as const;
+function shape(a: any, canSeePassport: boolean) {
+  return { ...a, passportNumber: canSeePassport ? a.passportNumber : maskPassport(a.passportNumber) };
+}
+export async function GET(req: Request) {
+  try {
+    const u = await guard("dashboard:view");
+    const { page, pageSize, q, skip } = pagination(req);
+    const where: any = q ? { OR: [{ fullName: { contains: q } }, { email: { contains: q } }, { telephone: { contains: q } }, { applicantCode: { contains: q } }, { applyingPosition: { contains: q } }] } : {};
+    const [items, total] = await Promise.all([
+      prisma.applicant.findMany({ where, skip, take: pageSize, orderBy: { createdAt: "desc" }, include: INCLUDE }),
+      prisma.applicant.count({ where }),
+    ]);
+    const can = hasPermission(u.role, "applicants:passport");
+    return ok({ items: items.map(a => shape(a, can)), total, page, pageSize });
+  } catch (e) { return handleError(e); }
+}
+export async function POST(req: Request) {
+  try {
+    const u = await guard("applicants:manage");
+    const b = await jsonBody(req);
+    if (!b.fullName) return fail("Full name is required", 400);
+    const code = b.applicantCode ? String(b.applicantCode) : await nextApplicantCode();
+    const created = await prisma.applicant.create({ data: {
+      applicantCode: code, fullName: s(b.fullName), dateOfBirth: s(b.dateOfBirth), gender: s(b.gender), nationality: s(b.nationality),
+      telephone: s(b.telephone), email: s(b.email), address: s(b.address), passportNumber: s(b.passportNumber),
+      passportIssueDate: s(b.passportIssueDate), passportExpiryDate: s(b.passportExpiryDate), passportCountry: s(b.passportCountry),
+      applyingPosition: s(b.applyingPosition), employerId: s(b.employerId), countryId: s(b.countryId), jobId: s(b.jobId),
+      workExperience: s(b.workExperience), previousEmployment: s(b.previousEmployment), currentEmployment: s(b.currentEmployment),
+      skills: s(b.skills), qualifications: s(b.qualifications), status: s(b.status) || "ACTIVE",
+    }, include: INCLUDE });
+    await audit(u.id, "CREATE_APPLICANT", "Applicant", created.id, created.applicantCode);
+    return ok(shape(created, hasPermission(u.role, "applicants:passport")), 201);
+  } catch (e) { return handleError(e); }
+}

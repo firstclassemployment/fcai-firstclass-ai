@@ -1,0 +1,57 @@
+# FCAI User Manual
+
+## Roles at a glance
+**Super Administrator** (users, settings, AI config, audit) · **Administrator** (settings, all operations) ·
+**Recruitment Manager** (employers/countries/jobs/visas/applicants/interviews/reports) ·
+**Interview Manager** (+ questions/approved answers, passport unmasked, recordings) ·
+**Recruitment/Interview Officer** (day-to-day applicants & interviews; passport masked) ·
+**Report Viewer** (read reports/dashboard) · **Employer User** (restricted reports; never passport/contact PII).
+Your sidebar only shows modules your role may use.
+
+## Staff workflow
+1. **Set up reference data once:** Countries (embassy, documents, procedures — verify and edit the seeded text) →
+   Employers → Occupations & Jobs (the job drives Sarah's questions) → Visa Categories.
+2. **Applicants → New Applicant:** personal, passport, position/job, experience, skills. Upload documents on the
+   applicant page (CV, passport bio page, certificates…).
+3. **New Interview:** pick applicant + job; optionally override employer/country/visa, type
+   (Embassy Mock / Employer / Technical / Communication / Practice), mode (Assessment = no coaching, scores hidden;
+   Practice = feedback shown), language, schedule, assigned staff. Copy the secure link and send it to the applicant
+   **through a private channel only** (email/SMS/WhatsApp to the applicant — never publicly).
+4. **While they interview:** status moves LINK_GENERATED → STARTED → IN_PROGRESS on the Interviews list.
+5. **Review:** open the interview → *Responses & Evaluation*: read each answer, AI scores (0–100 per criterion),
+   positive/missing/incorrect points and suggestions. Correct any score, add a reviewer comment. Then set Staff
+   Remarks + Result recommendation → **Save review**, or **Finalise review** (status REVIEWED).
+6. **Report:** *Report* tab (or Reports list) shows the branded report — use **Print / Save as PDF**. It is labelled
+   advisory; share only with authorised people (passport numbers are not printed in reports).
+7. **Questions:** maintain the bank by occupation/country/employer/visa. Use *Approved answer* to version answers
+   (key points = what semantic evaluation looks for). *AI draft questions* creates unapproved drafts for you to approve.
+8. **Settings:** scoring weights (must total 100), Sarah's greeting/introduction/closing scripts, interview rules,
+   AI provider status. Restart the server after changing `.env` values (provider, keys, link base).
+
+## Applicant guide (send with the link)
+1. Open your link from First Class Employment. Enter your **passport number** exactly as on your application.
+2. Read the instructions. Allow camera + microphone when asked; test speaking (the bars should move).
+3. Tick the **recording consent** box if you agree (the interview is recorded securely for evaluation).
+   You may continue without recording consent — answers are still submitted.
+4. Press **Begin**. Sarah (our **AI interviewer**) greets you and asks one question at a time.
+   Answer by **voice** (microphone button, Chrome/Edge) or **type**. Press **Repeat question** if you missed anything.
+5. Answer truthfully, consistently with your documents. There is no benefit to guessing — staff review every answer.
+6. When Sarah closes the interview, note your reference (e.g. `FCEI-09122026-000125`) and close the page.
+
+## WordPress (JobApp.lk) guide
+FCAI → **Settings**: enter the central API base URL (e.g. `https://your-domain.com`, no trailing path) and the
+`WORDPRESS_API_KEY` shared secret. FCAI → **Create Interview**: fill applicant details (passport required), pick the
+job if applicable, create — copy the secure link and send it privately. FCAI → **Interviews**: view status/scores and
+*Sync status* per row. FCAI → **Logs**: plugin/API errors. Full install steps: `docs/DEPLOYMENT.md`.
+
+## Desktop app guide
+Install `FCAI-Setup.exe`, launch **FCAI – First Class AI**, enter your central server URL (the address where FCAI runs,
+e.g. `https://fcai.firstclass.lk` or `http://localhost:3000` for local testing), **Test connection**, then
+**Save & open FCAI** and sign in with your staff account. Everything else works as in the browser.
+
+## Troubleshooting
+- *“Invalid or expired interview link”* → the token expired (default 72h) or was regenerated. Staff: regenerate the link on the interview and resend.
+- *Passport does not match* → check the applicant record's passport number (role permitting) and that the applicant typed it exactly (spaces ignored).
+- *No voice recognition* → use Chrome/Edge; otherwise type answers (always available). Camera/mic blocked → allow site permissions, or continue typed.
+- *Interview questions look generic* → the applicant has no job linked; link a job (occupation) on the applicant/interview so Sarah selects technical questions.
+- *AI evaluation says “mock-heuristic”* → no LLM provider answered in time; the heuristic score is still stored and labelled. Check Settings → AI Provider Status / Ollama.

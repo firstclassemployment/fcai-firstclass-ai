@@ -1,0 +1,26 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: fcai
+      POSTGRES_PASSWORD: fcai_change_me
+      POSTGRES_DB: fcai
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fcai"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  web:
+    build: ./apps/web
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://fcai:fcai_change_me@db:5432/fcai?schema=public
+    ports: ["3000:3000"]
+    volumes: [uploads:/app/uploads]
+volumes:
+  pgdata:
+  uploads:

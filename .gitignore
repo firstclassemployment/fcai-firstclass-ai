@@ -1,0 +1,28 @@
+# dependencies / builds
+node_modules/
+.next/
+dist/
+dist-electron/
+release/
+*.tsbuildinfo
+
+# env & secrets — never commit real credentials
+.env
+.env.*
+!.env.example
+apps/web/.env
+
+# local database & private uploads
+*.db
+*.db-journal
+apps/web/uploads/
+apps/web/prisma/dev.db
+
+# installers & packages (deliverables are copied to the project root)
+*.exe
+wordpress-plugin/*.zip
+
+# misc
+*.log
+build-log.txt
+.DS_Store

@@ -1,0 +1,91 @@
+import { prisma } from "../prisma";
+import { nextInterviewReference, randomToken } from "../interview-ref";
+import { sha256Hex } from "../auth";
+import { SARAH_DEFAULTS, sarahGreeting } from "../ai/sarah";
+
+export interface CreateInterviewInput {
+  applicantId: string; employerId?: string; countryId?: string; jobId?: string; visaCategoryId?: string;
+  language?: string; type?: string; mode?: string; scheduledAt?: string; assignedStaffId?: string; createdById?: string;
+}
+
+/** Select occupation/country/employer-aware questions: intro -> embassy -> technical -> employer -> communication. */
+export async function selectQuestions(interview: {
+  occupationName?: string | null; countryId?: string | null; employerId?: string | null; visaCategoryId?: string | null; type: string; jobId?: string | null;
+}, max = 12) {
+  const occupation = interview.occupationName
+    ? await prisma.occupation.findUnique({ where: { name: interview.occupationName } })
+    : null;
+  const job = interview.jobId ? await prisma.job.findFirst({ where: { id: interview.jobId }, include: { occupation: true } }) : null;
+  const occId = occupation?.id || job?.occupationId || null;
+  const base = { isActive: true, isApproved: true };
+  const intro = await prisma.question.findMany({ where: { ...base, category: "INTRODUCTION" }, take: 1 });
+  const embassy = await prisma.question.findMany({ where: { ...base, category: "EMBASSY", OR: [{ countryId: interview.countryId || undefined }, { countryId: null }] }, take: 3, orderBy: { createdAt: "asc" } });
+  const technical = occId
+    ? await prisma.question.findMany({ where: { ...base, occupationId: occId }, take: 4, orderBy: { createdAt: "asc" } })
+    : [];
+  const employer = await prisma.question.findMany({ where: { ...base, category: "EMPLOYER", OR: [{ employerId: interview.employerId || undefined }, { employerId: null }] }, take: 2 });
+  const communication = await prisma.question.findMany({ where: { ...base, category: "COMMUNICATION" }, take: 2 });
+  const seen = new Set<string>(); const out: { id: string; text: string; category: string | null }[] = [];
+  for (const q of [...intro, ...embassy, ...technical, ...employer, ...communication]) {
+    if (seen.has(q.id)) continue; seen.add(q.id); out.push(q);
+  }
+  // Fallback safety: top up with any active approved questions for the type
+  if (out.length < 5) {
+    const extra = await prisma.question.findMany({ where: { ...base, interviewType: interview.type }, take: max });
+    for (const q of extra) { if (!seen.has(q.id)) { seen.add(q.id); out.push(q); } if (out.length >= max) break; }
+  }
+  // If the occupation bank is the focus (TECHNICAL), technical questions first after intro
+  if (interview.type === "TECHNICAL" && technical.length) {
+    const introQ = out.filter(q => q.category === "INTRODUCTION");
+    const techQ = out.filter(q => technical.some(t => t.id === q.id));
+    const rest = out.filter(q => !introQ.includes(q) && !techQ.includes(q));
+    return [...introQ, ...techQ, ...rest].slice(0, max);
+  }
+  return out.slice(0, max);
+}
+
+export async function createInterview(input: CreateInterviewInput) {
+  const applicant = await prisma.applicant.findUnique({ where: { id: input.applicantId } });
+  if (!applicant) throw new Error("Applicant not found");
+  let job = input.jobId ? await prisma.job.findUnique({ where: { id: input.jobId }, include: { occupation: true, employer: true } }) : null;
+  if (!job && applicant.jobId) job = await prisma.job.findUnique({ where: { id: applicant.jobId }, include: { occupation: true, employer: true } });
+  const occupationName = job?.occupation?.name || applicant.applyingPosition || null;
+  const reference = await nextInterviewReference();
+  const token = randomToken(24);
+  const ttlHours = Number(process.env.INTERVIEW_TOKEN_TTL_HOURS || 72);
+  const interview = await prisma.interview.create({
+    data: {
+      reference,
+      applicantId: applicant.id,
+      employerId: input.employerId || applicant.employerId || job?.employerId || undefined,
+      countryId: input.countryId || applicant.countryId || job?.countryId || undefined,
+      jobId: input.jobId || applicant.jobId || undefined,
+      occupationName,
+      visaCategoryId: input.visaCategoryId || undefined,
+      language: input.language || job?.interviewLanguage || "English",
+      type: input.type || job?.interviewType || "EMBASSY_MOCK",
+      mode: input.mode || (input.type === "PRACTICE" ? "PRACTICE" : "ASSESSMENT"),
+      scheduledAt: input.scheduledAt ? new Date(input.scheduledAt) : undefined,
+      status: "LINK_GENERATED",
+      tokenHash: sha256Hex(token),
+      tokenExpiresAt: new Date(Date.now() + ttlHours * 3600 * 1000),
+      assignedStaffId: input.assignedStaffId || undefined,
+      createdById: input.createdById || undefined,
+    },
+    include: { applicant: true, employer: true, country: true, job: { include: { occupation: true } } },
+  });
+  const questions = await selectQuestions(interview, 12);
+  await prisma.interviewQuestion.createMany({
+    data: questions.map((q, i) => ({ interviewId: interview.id, questionId: q.id, order: i + 1, text: q.text, category: q.category })),
+  });
+  const base = (process.env.INTERVIEW_LINK_BASE || `${process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "http://localhost:3000"}/ai-interview`).replace(/\/$/, "");
+  return { interview, token, link: `${base}/${reference}?token=${token}`, questionCount: questions.length };
+}
+
+export function sarahOpening(interview: { applicant: { fullName: string } }) {
+  return {
+    greeting: sarahGreeting({ applicantName: interview.applicant.fullName }),
+    introduction: SARAH_DEFAULTS.introduction,
+    closing: SARAH_DEFAULTS.closing,
+  };
+}

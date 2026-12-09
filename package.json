@@ -1,0 +1,15 @@
+{
+  "name": "fcai-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FCAI - First Class AI Embassy Mock Interview & Recruitment Management Platform",
+  "scripts": {
+    "dev": "npm --prefix apps/web run dev",
+    "build": "npm --prefix apps/web run build",
+    "db:push": "npm --prefix apps/web run db:push",
+    "db:seed": "npm --prefix apps/web run db:seed",
+    "desktop:dev": "npm --prefix apps/desktop run dev",
+    "desktop:build": "npm --prefix apps/desktop run dist"
+  },
+  "engines": { "node": ">=18.17" }
+}

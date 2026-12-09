@@ -1,0 +1,14 @@
+.fcai-wrap .fcai-sub { color: #50575e; margin-top: 0; }
+.fcai-cards { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+.fcai-card { background: #fff; border: 1px solid #dcdcde; border-top: 4px solid #1e40af; border-radius: 8px; padding: 16px 20px; min-width: 160px; }
+.fcai-card h2 { font-size: 28px; margin: 0; color: #1e3a8a; }
+.fcai-card p { margin: 4px 0 0; color: #50575e; }
+.fcai-form { background: #fff; border: 1px solid #dcdcde; border-radius: 8px; padding: 8px 20px 16px; max-width: 860px; }
+.fcai-result { border-radius: 6px; padding: 12px 14px; margin: 12px 0; }
+.fcai-success { background: #eef7ee; border: 1px solid #9ccc9c; }
+.fcai-error { background: #fcf0f0; border: 1px solid #e5a3a3; }
+.fcai-link { word-break: break-all; background: #fff; padding: 6px 8px; border: 1px solid #dcdcde; display: inline-block; margin-top: 6px; }
+.fcai-status { font-weight: 600; }
+.fcai-status-completed, .fcai-status-reviewed { color: #067a46; }
+.fcai-status-cancelled, .fcai-status-expired { color: #b3261e; }
+.fcai-status-in_progress, .fcai-status-started { color: #1e40af; }

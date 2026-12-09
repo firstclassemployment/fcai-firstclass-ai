@@ -1,0 +1,446 @@
+"use client";
+import { useCallback, useEffect, useMemo, useRef, useState, Suspense} from "react";
+import { useParams, useSearchParams } from "next/navigation";
+
+/*
+ * FCAI Applicant Interview Portal
+ * - Browser-native TTS (Sarah speaks) + STT (applicant speaks) via Web Speech API (Chrome/Edge best).
+ * - Camera/mic via getUserMedia; recording via MediaRecorder, uploaded to private staff-only storage.
+ * - Text answering is always available as an accessible fallback.
+ * - Sarah is clearly labelled as an AI (virtual) interviewer, never presented as a real human.
+ */
+
+type Phase = "verify" | "prepare" | "interview" | "done" | "error";
+
+const LANG_CODES: Record<string, string> = { English: "en-US", Sinhala: "si-LK", Tamil: "ta-IN", Greek: "el-GR", German: "de-DE", French: "fr-FR" };
+
+function ApplicantInterviewPage() {
+  const params = useParams() as { ref: string };
+  const search = useSearchParams();
+  const ref = params.ref;
+
+  const [phase, setPhase] = useState<Phase>("verify");
+  const [token, setToken] = useState<string>("");
+  const [passport, setPassport] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [info, setInfo] = useState<any>(null);
+
+  // device test
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [camOn, setCamOn] = useState(false);
+  const [micOn, setMicOn] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const [consent, setConsent] = useState(false);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const rafRef = useRef<number | undefined>(undefined);
+
+  // interview
+  const [sarahText, setSarahText] = useState("");
+  const [currentQ, setCurrentQ] = useState<{ order: number; text: string } | null>(null);
+  const [total, setTotal] = useState(0);
+  const [answered, setAnswered] = useState(0);
+  const [transcript, setTranscript] = useState<{ q: string; a: string }[]>([]);
+  const [draft, setDraft] = useState("");
+  const [speaking, setSpeaking] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [practiceFeedback, setPracticeFeedback] = useState<any>(null);
+  const [closing, setClosing] = useState("");
+  const [mode, setMode] = useState("ASSESSMENT");
+  const recognitionRef = useRef<any>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const [recording, setRecording] = useState(false);
+  const [overall, setOverall] = useState<number | null>(null);
+
+  useEffect(() => {
+    const t = search.get("token") || (typeof window !== "undefined" ? sessionStorage.getItem(`fcai-token-${ref}`) || "" : "");
+    if (t) { setToken(t); sessionStorage.setItem(`fcai-token-${ref}`, t); }
+  }, [search, ref]);
+
+  const api = useCallback(async (path: string, body?: any, isForm = false) => {
+    const res = await fetch(path, {
+      method: "POST",
+      headers: isForm ? { "X-Interview-Token": token } : { "Content-Type": "application/json", "X-Interview-Token": token },
+      body: isForm ? body : JSON.stringify({ ...(body || {}), token }),
+    });
+    const j = await res.json().catch(() => ({}));
+    if (!res.ok || j.success === false) throw new Error(j.error || `Request failed (${res.status})`);
+    return j.data;
+  }, [token]);
+
+  const speak = useCallback((text: string) => {
+    if (!("speechSynthesis" in window) || !text) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = LANG_CODES[info?.language] || "en-US";
+    u.rate = 1.0; u.pitch = 1.05;
+    const voices = window.speechSynthesis.getVoices();
+    const female = voices.find(v => v.lang.startsWith("en") && /female|zira|google us english|microsoft aria|samantha|karen/i.test(v.name))
+      || voices.find(v => v.lang.startsWith(u.lang.split("-")[0]));
+    if (female) u.voice = female;
+    u.onstart = () => setSpeaking(true);
+    u.onend = () => setSpeaking(false);
+    u.onerror = () => setSpeaking(false);
+    window.speechSynthesis.speak(u);
+  }, [info?.language]);
+
+  const stopSpeaking = () => { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); setSpeaking(false); };
+
+  const startListening = useCallback(() => {
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) { setErr("Voice recognition is not supported in this browser. Please type your answer below (Chrome/Edge supports voice)."); return; }
+    stopSpeaking();
+    try {
+      const rec = new SR();
+      rec.lang = LANG_CODES[info?.language] || "en-US";
+      rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+      rec.onresult = (e: any) => {
+        let final = "", interim = "";
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          if (e.results[i].isFinal) final += e.results[i][0].transcript;
+          else interim += e.results[i][0].transcript;
+        }
+        setDraft(prev => (final ? (prev ? prev.replace(/\s*$/, " ") : "") + final : interim || prev));
+      };
+      rec.onend = () => setListening(false);
+      rec.onerror = () => setListening(false);
+      recognitionRef.current = rec;
+      rec.start(); setListening(true);
+    } catch { setErr("Could not start the microphone listener. Please type your answer."); }
+  }, [info?.language]);
+
+  const stopListening = () => { try { recognitionRef.current?.stop(); } catch {} setListening(false); };
+
+  async function verify(ev: React.FormEvent) {
+    ev.preventDefault(); setErr(""); setBusy(true);
+    try {
+      const d = await api(`/api/applicant/${ref}/verify`, { passportNumber: passport });
+      setInfo(d); setMode(d.mode || "ASSESSMENT"); setTotal(d.questionCount || 0);
+      setPhase("prepare");
+    } catch (e: any) { setErr(e.message); setPhase("error"); }
+    setBusy(false);
+  }
+
+  const checkDevices = useCallback(async () => {
+    setErr("");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      streamRef.current = stream;
+      if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play().catch(() => null); }
+      setCamOn(true); setMicOn(true);
+      // mic level meter
+      try {
+        const ctx = new AudioContext(); audioCtxRef.current = ctx;
+        const src = ctx.createMediaStreamSource(stream);
+        const analyser = ctx.createAnalyser(); analyser.fftSize = 256;
+        src.connect(analyser);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        const tick = () => {
+          analyser.getByteFrequencyData(data);
+          const avg = data.reduce((s, v) => s + v, 0) / Math.max(1, data.length);
+          setMicLevel(Math.min(100, Math.round(avg * 1.4)));
+          rafRef.current = requestAnimationFrame(tick);
+        };
+        tick();
+      } catch {}
+    } catch {
+      setErr("Camera/microphone access was blocked. You can still continue with typed answers — allow permissions in your browser for the full experience.");
+      setCamOn(false); setMicOn(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (phase === "prepare") checkDevices();
+    return () => { /* cleanup on unmount handled below */ };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase === "prepare"]);
+
+  useEffect(() => () => {
+    stopSpeaking(); stopListening();
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    streamRef.current?.getTracks().forEach(t => t.stop());
+    audioCtxRef.current?.close().catch(() => null);
+  }, []);
+
+  function startRecordingIfConsented() {
+    if (!consent || !streamRef.current) return;
+    try {
+      chunksRef.current = [];
+      const rec = new MediaRecorder(streamRef.current, { mimeType: MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus") ? "video/webm;codecs=vp9,opus" : "video/webm" });
+      rec.ondataavailable = e => { if (e.data.size) chunksRef.current.push(e.data); };
+      rec.start(2000); recorderRef.current = rec; setRecording(true);
+    } catch { setRecording(false); }
+  }
+
+  async function beginInterview() {
+    setBusy(true); setErr("");
+    try {
+      const d = await api(`/api/applicant/${ref}/start`);
+      setInfo((prev: any) => ({ ...prev, ...d }));
+      setMode(d.mode || mode);
+      setTotal(d.totalQuestions || total);
+      setAnswered(d.alreadyAnswered || 0);
+      setCurrentQ(d.currentQuestion);
+      const opening = `${d.greeting} ${d.introduction}`;
+      setSarahText(d.currentQuestion ? `${d.greeting} ${d.currentQuestion.text}` : d.greeting);
+      setPhase("interview");
+      startRecordingIfConsented();
+      setTimeout(() => speak(d.currentQuestion ? `${d.greeting} ${d.introduction} ${d.currentQuestion.text}` : opening), 400);
+    } catch (e: any) { setErr(e.message); }
+    setBusy(false);
+  }
+
+  async function submitAnswer() {
+    const answer = draft.trim();
+    if (!answer || !currentQ) return;
+    stopListening(); stopSpeaking();
+    setBusy(true); setErr(""); setPracticeFeedback(null);
+    try {
+      const d = await api(`/api/applicant/${ref}/answer`, { answer });
+      setTranscript(t => [...t, { q: currentQ.text, a: answer }]);
+      setDraft("");
+      setAnswered(a => a + 1);
+      if (d.done) {
+        setClosing(d.closing || "");
+        setSarahText(d.closing || "Thank you.");
+        await finishInterview();
+        return;
+      }
+      if (d.practiceFeedback) setPracticeFeedback(d.practiceFeedback);
+      setCurrentQ(d.currentQuestion);
+      setSarahText(d.sarahText || d.currentQuestion?.text || "");
+      setTimeout(() => speak(d.sarahText || d.currentQuestion?.text || ""), 300);
+    } catch (e: any) { setErr(e.message); }
+    setBusy(false);
+  }
+
+  async function repeatQuestion() {
+    setErr("");
+    try {
+      const d = await api(`/api/applicant/${ref}/repeat`);
+      setSarahText(d.text);
+      speak(d.text);
+    } catch (e: any) { setErr(e.message); }
+  }
+
+  async function uploadRecording(): Promise<void> {
+    try {
+      if (recorderRef.current && recorderRef.current.state !== "inactive") {
+        await new Promise<void>(resolve => { recorderRef.current!.onstop = () => resolve(); recorderRef.current!.stop(); });
+      }
+      const blob = new Blob(chunksRef.current, { type: "video/webm" });
+      if (!blob.size) return;
+      const fd = new FormData();
+      fd.append("file", blob, "interview.webm");
+      fd.append("type", "VIDEO"); fd.append("consent", String(consent));
+      await api(`/api/applicant/${ref}/recording`, fd, true);
+      setRecording(false);
+    } catch { /* recording upload failure must not lose the interview */ }
+  }
+
+  async function finishInterview() {
+    try {
+      await uploadRecording();
+      const d = await api(`/api/applicant/${ref}/complete`);
+      setOverall(d.overallScore ?? null);
+      setClosing(d.closing || closing || "Thank you for participating in this interview. Your responses have been recorded for evaluation. We appreciate your time. Have a nice day.");
+    } catch (e: any) {
+      setClosing("Thank you for participating in this interview. Your responses have been recorded for evaluation.");
+    }
+    setPhase("done"); setBusy(false);
+    speak("Thank you for participating in this interview. Your responses have been recorded for evaluation. We appreciate your time. Have a nice day.");
+    streamRef.current?.getTracks().forEach(t => t.stop());
+  }
+
+  async function endNow() {
+    if (!confirm("End the interview now? Your answers so far will be submitted for evaluation.")) return;
+    setBusy(true);
+    await finishInterview();
+  }
+
+  const progressPct = total ? Math.round(((answered) / total) * 100) : 0;
+  const sttSupported = useMemo(() => typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition), []);
+
+  return (
+    <main className="min-h-screen bg-gradient-to-b from-brand-900 via-brand-800 to-slate-900 px-4 py-6">
+      <div className="mx-auto max-w-3xl">
+        <header className="mb-5 flex items-center justify-between text-white">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gold text-base font-black text-brand-900">FCE</div>
+            <div>
+              <p className="font-bold leading-tight">FCAI – First Class AI</p>
+              <p className="text-xs text-brand-100/80">First Class Employment (Private) Limited · Sri Lanka</p>
+            </div>
+          </div>
+          <span className="rounded-full bg-white/10 px-3 py-1 font-mono text-xs">{ref}</span>
+        </header>
+
+        {err && phase !== "error" && <div className="mb-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">{err}</div>}
+
+        {(phase === "verify" || phase === "error") && (
+          <section className="rounded-2xl bg-white p-6 shadow-2xl sm:p-8">
+            <h1 className="text-xl font-bold text-brand-900">Verify your identity</h1>
+            <p className="mt-2 text-sm leading-relaxed text-slate-600">
+              Welcome. You are about to attend a mock interview with <strong>Sarah, our AI interviewer</strong> (a virtual assistant — not a real person),
+              prepared by First Class Employment. Please enter the passport number from your application to continue.
+            </p>
+            {phase === "error" && err && <div className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>}
+            <form onSubmit={verify} className="mt-5">
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Passport number</span>
+                <input required value={passport} onChange={e => setPassport(e.target.value)} placeholder="e.g. N1234567" autoComplete="off"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100" />
+              </label>
+              {!token && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">No secure token was found in this link. Please open the exact link sent to you by First Class Employment (it ends with ?token=…). You can still try verifying with your passport number.</p>}
+              <button disabled={busy || !passport.trim()} className="mt-4 w-full rounded-lg bg-brand-600 py-2.5 text-sm font-bold text-white hover:bg-brand-500 disabled:opacity-50">
+                {busy ? "Verifying…" : "Verify & continue"}
+              </button>
+            </form>
+            <p className="mt-3 text-xs text-slate-400">Your details are only used to verify this interview. Never share your link publicly.</p>
+          </section>
+        )}
+
+        {phase === "prepare" && info && (
+          <section className="rounded-2xl bg-white p-6 shadow-2xl sm:p-8">
+            <h1 className="text-xl font-bold text-brand-900">Hello, {info.applicantName}</h1>
+            <div className="mt-3 grid gap-2 rounded-xl bg-slate-50 p-4 text-sm sm:grid-cols-2">
+              <p><span className="text-slate-400">Job:</span> <strong>{info.jobTitle || "—"}</strong></p>
+              <p><span className="text-slate-400">Employer:</span> <strong>{info.employerName || "—"}</strong></p>
+              <p><span className="text-slate-400">Country:</span> <strong>{info.countryName || "—"}</strong></p>
+              <p><span className="text-slate-400">Visa:</span> <strong>{info.visaName || "—"}</strong></p>
+              <p><span className="text-slate-400">Questions:</span> <strong>{info.questionCount}</strong></p>
+              <p><span className="text-slate-400">Language:</span> <strong>{info.language}</strong></p>
+            </div>
+            <h2 className="mt-5 font-bold text-brand-900">Instructions</h2>
+            <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-slate-600">
+              <li>Sarah will ask <strong>one question at a time</strong>. Listen, then answer by voice or by typing.</li>
+              <li>Answer <strong>truthfully</strong> and consistently with your documents. Approved answers are not shown during an assessment.</li>
+              <li>You may press <strong>“Repeat question”</strong> at any time.</li>
+              <li>Find a quiet place, look at the camera, and keep your passport nearby.</li>
+              {mode === "PRACTICE" && <li className="font-semibold text-brand-700">This is a <strong>practice</strong> interview: you will receive feedback after each answer.</li>}
+            </ul>
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Camera preview {recording ? "· ● Recording" : ""}</p>
+                <video ref={videoRef} autoPlay muted playsInline className="aspect-video w-full rounded-xl bg-slate-900 object-cover" />
+                <p className="mt-1 text-xs">{camOn ? "✅ Camera working" : "⚠️ Camera not available (you can continue without video)"}</p>
+              </div>
+              <div>
+                <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Microphone test — speak now</p>
+                <div className="flex h-[72px] items-center gap-1 rounded-xl bg-slate-900 px-4">
+                  {Array.from({ length: 18 }).map((_, i) => (
+                    <span key={i} className="w-1.5 rounded-full bg-gold transition-all" style={{ height: `${micOn ? Math.max(6, Math.min(34, (micLevel / 100) * 34 + (i % 3) * 3)) : 6}px` }} />
+                  ))}
+                </div>
+                <p className="mt-1 text-xs">{micOn ? "✅ Microphone working" : "⚠️ Microphone not available (type your answers instead)"}</p>
+                <label className="mt-4 flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm">
+                  <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} className="mt-0.5 h-4 w-4" />
+                  <span>I understand this interview will be <strong>recorded (video/audio)</strong> and stored securely by First Class Employment for evaluation. {mode === "PRACTICE" ? "(Practice recording can be reviewed by staff.)" : ""}</span>
+                </label>
+                {!consent && <p className="mt-1 text-xs text-slate-400">If you do not consent, the interview can continue without recording (typed/spoken answers only).</p>}
+              </div>
+            </div>
+            <button onClick={beginInterview} disabled={busy} className="mt-6 w-full rounded-lg bg-brand-600 py-3 text-sm font-bold text-white hover:bg-brand-500 disabled:opacity-50">
+              {busy ? "Starting…" : "I am ready — begin interview"}
+            </button>
+          </section>
+        )}
+
+        {phase === "interview" && (
+          <section className="overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="relative bg-gradient-to-br from-brand-800 to-brand-900 px-6 pb-16 pt-6 text-white">
+              <div className="flex items-start justify-between">
+                <div className="flex items-center gap-4">
+                  <div className={`flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-200 to-gold text-3xl font-black text-brand-900 shadow-lg ${speaking ? "sarah-speaking" : ""}`}>S</div>
+                  <div>
+                    <p className="text-lg font-bold leading-tight">Sarah</p>
+                    <p className="text-xs text-brand-100/90">AI Interviewer · First Class Employment <span className="rounded bg-white/15 px-1.5 py-0.5">virtual assistant</span></p>
+                    <p className="mt-1 flex items-center gap-2 text-xs">
+                      {speaking && <span className="flex items-end gap-0.5">{[0,1,2,3].map(i => <span key={i} className="wave-bar w-1 rounded bg-gold" style={{ animationDelay: `${i * 0.12}s` }} />)}</span>}
+                      {speaking ? "Sarah is speaking…" : listening ? "Listening to you…" : "Ready"}
+                    </p>
+                  </div>
+                </div>
+                <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold">Q {(currentQ?.order || answered + 1)} of {total}</span>
+              </div>
+              <video ref={videoRef} autoPlay muted playsInline className="absolute bottom-3 right-4 hidden aspect-video w-36 rounded-lg border-2 border-white/40 object-cover shadow-lg sm:block" />
+            </div>
+
+            <div className="px-6 pb-6">
+              <div className="-mt-8 mb-4 h-2 overflow-hidden rounded-full bg-slate-100">
+                <div className="h-full rounded-full bg-brand-600 transition-all" style={{ width: `${progressPct}%` }} />
+              </div>
+              <div className="rounded-xl bg-brand-50 px-4 py-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-brand-600">Sarah asks</p>
+                <p className="mt-1 text-[15px] font-medium leading-relaxed text-brand-900">{currentQ?.text}</p>
+                {sarahText && sarahText !== currentQ?.text && <p className="mt-1 text-xs italic text-slate-500">“{sarahText}”</p>}
+              </div>
+
+              {practiceFeedback && mode === "PRACTICE" && (
+                <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm">
+                  <p className="font-bold text-emerald-800">Practice feedback: {practiceFeedback.score}/100</p>
+                  {practiceFeedback.suggestion && <p className="mt-1 text-emerald-900">{practiceFeedback.suggestion}</p>}
+                  {practiceFeedback.missingInfo?.length > 0 && <p className="mt-1 text-xs text-emerald-800">Try to include: {practiceFeedback.missingInfo.join("; ")}</p>}
+                </div>
+              )}
+
+              <label className="mt-4 block">
+                <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Your answer {sttSupported ? "(speak or type)" : "(type — voice not supported in this browser)"}</span>
+                <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={5} placeholder="Type your answer here, or press the microphone button and speak…"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100" />
+              </label>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {listening ? (
+                  <button onClick={stopListening} className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-red-500">⏹ Stop listening</button>
+                ) : (
+                  <button onClick={startListening} disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-brand-500 disabled:opacity-50">🎙️ Answer by voice</button>
+                )}
+                <button onClick={repeatQuestion} disabled={busy} className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">↻ Repeat question</button>
+                {speaking && <button onClick={stopSpeaking} className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Stop Sarah</button>}
+                <button onClick={submitAnswer} disabled={busy || !draft.trim()} className="ml-auto rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-40">
+                  {busy ? "Sarah is evaluating…" : "Submit answer →"}
+                </button>
+              </div>
+              <p className="mt-2 text-xs text-slate-400">{recording ? "● Recording in progress (consented)" : consent ? "Recording will start shortly" : "No recording (consent not given) — answers are still submitted."} · Voice in Chrome/Edge works best; typing always works.</p>
+
+              {transcript.length > 0 && (
+                <details className="mt-4 rounded-xl border border-slate-200 p-4 text-sm">
+                  <summary className="cursor-pointer font-semibold text-slate-600">Your answers so far ({transcript.length})</summary>
+                  <ol className="mt-2 list-decimal space-y-2 pl-5 text-slate-600">
+                    {transcript.map((t, i) => <li key={i}><span className="font-medium text-slate-800">{t.q}</span><span className="block whitespace-pre-wrap">{t.a}</span></li>)}
+                  </ol>
+                </details>
+              )}
+              <button onClick={endNow} disabled={busy} className="mt-4 text-sm font-semibold text-red-600 hover:underline disabled:opacity-50">End interview now</button>
+            </div>
+          </section>
+        )}
+
+        {phase === "done" && (
+          <section className="rounded-2xl bg-white p-8 text-center shadow-2xl">
+            <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-3xl">✓</div>
+            <h1 className="text-xl font-bold text-brand-900">Interview completed</h1>
+            <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-600">
+              {closing || "Thank you for participating in this interview. Your responses have been recorded for evaluation. We appreciate your time. Have a nice day."}
+            </p>
+            <p className="mt-3 text-sm text-slate-500">Reference: <span className="font-mono font-bold text-brand-900">{ref}</span></p>
+            {mode === "PRACTICE" && overall !== null && <p className="mt-2 text-sm font-semibold text-brand-700">Practice average score: {overall}/100</p>}
+            <p className="mt-4 rounded-lg bg-slate-50 px-4 py-3 text-xs text-slate-500">
+              First Class Employment staff will review your interview. Please keep your reference number for any follow-up.
+              You may now close this page safely.
+            </p>
+          </section>
+        )}
+
+        <footer className="mt-5 text-center text-xs text-brand-100/60">
+          FCAI – First Class AI · First Class Employment (Private) Limited · Sarah is a virtual AI interviewer.
+        </footer>
+      </div>
+    </main>
+  );
+}
+
+export default function Page() { return <Suspense fallback={<div className="p-8 text-center text-sm text-slate-500">Loading…</div>}><ApplicantInterviewPage /></Suspense>; }
