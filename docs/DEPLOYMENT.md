@@ -45,6 +45,17 @@ Set secure cookies automatically in production (`NODE_ENV=production`).
 - **Anthropic:** set `AI_PROVIDER=anthropic` + key. Same prompt/response contract.
 - **Mock:** deterministic offline heuristic (token-overlap vs approved key points + synonym groups). Development/demos only.
 
+## 3. WordPress plugin (installed on firstclassemployment.com)
+
+> **Domain topology warning:** WordPress and the FCAI Next.js app cannot both own the apex
+> `firstclassemployment.com/` root. Recommended production layout: WordPress stays on the apex
+> (`https://firstclassemployment.com`), FCAI runs on a subdomain such as
+> `https://fcai.firstclassemployment.com` — then set `APP_URL`/`INTERVIEW_LINK_BASE` to the subdomain,
+> the desktop app URL to the subdomain, and the WP plugin's FCAI API base URL to the subdomain.
+> (Alternative: WordPress on `www.` and FCAI on the apex.) The “WORDPRESS · WordPress integration
+> (firstclassemployment.com)” row in FCAI → Settings is a descriptive DB record only; the live
+> integration values are the WP plugin's Central API base URL + `WORDPRESS_API_KEY` (must match server `.env`).
+
 ## 3. WordPress plugin (JobApp.lk)
 1. Zip is `wordpress-plugin/fcai-wordpress-plugin.zip` → WP Admin → Plugins → Add New → Upload → Activate.
    (Or upload the `fcai-wordpress-plugin/` folder to `wp-content/plugins/`.)

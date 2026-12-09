@@ -109,7 +109,7 @@ async function main() {
     await prisma.systemSetting.upsert({ where: { key }, update: { value: JSON.stringify(value) }, create: { key, value: JSON.stringify(value) } });
   }
   // WordPress API config placeholder (secret comes from env, never seeded in plaintext UI)
-  await prisma.apiConfiguration.create({ data: { provider: "WORDPRESS", name: "JobApp.lk integration", configJson: JSON.stringify({ baseUrl: "https://jobapp.lk", auth: "WORDPRESS_API_KEY env / Settings" }), isActive: true } });
+  await prisma.apiConfiguration.create({ data: { provider: "WORDPRESS", name: "WordPress integration (firstclassemployment.com)", configJson: JSON.stringify({ baseUrl: "https://firstclassemployment.com", auth: "WORDPRESS_API_KEY env / Settings", note: "WordPress plugin runs on firstclassemployment.com; central FCAI API base must be the deployed FCAI origin (use fcai subdomain if WordPress keeps the apex)" }), isActive: true } });
   console.log(`Seeded: ${COUNTRIES.length} countries, ${EMPLOYERS.length} employers, ${OCCUPATIONS.length} occupations, ${VISAS.length} visas, ${JOBS.length} jobs, ${QUESTIONS.length} questions.`);
 }
 main().then(async () => { await prisma.$disconnect(); process.exit(0); }).catch(async (e) => { console.error(e); await prisma.$disconnect(); process.exit(1); });
