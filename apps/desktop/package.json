@@ -1,6 +1,6 @@
 {
   "name": "fcai-desktop",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "FCAI - First Class AI desktop application for First Class Employment (Private) Limited",
   "author": "First Class Employment (Private) Limited",
@@ -34,7 +34,7 @@
     "copyright": "Copyright © First Class Employment (Private) Limited",
     "directories": { "output": "release" },
     "files": ["dist/**", "dist-electron/**", "package.json"],
-    "win": { "target": ["nsis"], "icon": "build/icon.png" },
+    "win": { "target": ["nsis"], "icon": "build/icon.ico" },
     "nsis": {
       "oneClick": false,
       "perMachine": false,

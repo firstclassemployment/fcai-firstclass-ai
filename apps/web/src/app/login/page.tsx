@@ -42,10 +42,6 @@ export default function LoginPage() {
           <button disabled={busy} className="w-full rounded-lg bg-brand-600 py-2.5 text-sm font-bold text-white hover:bg-brand-500 disabled:opacity-50">
             {busy ? "Signing in…" : "Sign in to FCAI"}
           </button>
-          <div className="mt-4 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-500">
-            <strong className="text-slate-700">Staff accounts:</strong> admin@firstclassemployment.com · superadmin@firstclass.lk · admin@firstclass.lk · manager@firstclass.lk · interviewer@firstclass.lk — passwords are set at install via <code className="rounded bg-white px-1">SEED_ADMIN_PASSWORD</code>; change them immediately in production.
-          </div>
-          <p className="mt-3 text-center text-xs text-slate-400">Applicants: open your secure interview link from First Class Employment (e.g. /ai-interview/FCEI-…).</p>
         </form>
       </div>
     </main>

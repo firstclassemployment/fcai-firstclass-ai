@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import defaultLogo from "./assets/default-logo.png";
 
 const DEFAULT_URL = "https://fcai.firstclassemployment.com";
 const DEFAULT_ACCENT = "#c9a227";
@@ -188,11 +189,7 @@ export default function App() {
     <main style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, background: `linear-gradient(135deg, #0f2048 0%, #172e66 55%, ${accent}40 130%)` }}>
       <div style={{ width: "100%", maxWidth: 580 }}>
         <div style={{ textAlign: "center", color: "#fff", marginBottom: 18 }}>
-          {(logoDataUrl || serverLogo) ? (
-            <img src={logoDataUrl || serverLogo || ""} alt="Company logo" style={{ width: 72, height: 72, margin: "0 auto 12px", borderRadius: 18, objectFit: "contain", background: "#fff", display: "block" }} />
-          ) : (
-            <div style={{ width: 72, height: 72, margin: "0 auto 12px", borderRadius: 18, background: accent, color: onAccent, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24, fontWeight: 900 }}>FCE</div>
-          )}
+          <img src={logoDataUrl || serverLogo || defaultLogo} alt="First Class Employment logo" style={{ width: 72, height: 72, margin: "0 auto 12px", borderRadius: 18, objectFit: "contain", background: "#fff", display: "block" }} />
           <h1 style={{ margin: 0, fontSize: 26 }}>FCAI – First Class AI</h1>
           <p style={{ margin: "6px 0 0", color: "#bfcdea", fontSize: 14 }}>Desktop Settings &amp; Customiser · First Class Employment (Private) Limited</p>
         </div>
@@ -238,11 +235,7 @@ export default function App() {
           <h2 style={{ marginTop: 0, color: "#1e3a8a" }}>🎨 Customise appearance</h2>
           <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
             <div style={{ textAlign: "center" }}>
-              {(logoDataUrl || serverLogo) ? (
-                <img src={logoDataUrl || serverLogo || ""} alt="Your uploaded logo" style={{ width: 88, height: 88, borderRadius: 14, objectFit: "contain", background: "#f8fafc", border: "1px solid #e2e8f0" }} />
-              ) : (
-                <div style={{ width: 88, height: 88, borderRadius: 14, background: accent, color: onAccent, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26, fontWeight: 900 }}>FCE</div>
-              )}
+              <img src={logoDataUrl || serverLogo || defaultLogo} alt="Your uploaded logo" style={{ width: 88, height: 88, borderRadius: 14, objectFit: "contain", background: "#f8fafc", border: "1px solid #e2e8f0" }} />
               <p style={{ fontSize: 11, color: "#94a3b8", marginTop: 6 }}>{logoDataUrl ? "Your custom logo (this PC)" : serverLogo ? "Logo from FCAI server" : "Default FCAI logo"}</p>
             </div>
             <div style={{ flex: 1, minWidth: 220 }}>
