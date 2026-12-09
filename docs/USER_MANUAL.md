@@ -51,14 +51,14 @@ Your sidebar only shows modules your role may use.
 6. When Sarah closes the interview, note your reference (e.g. `FCEI-09122026-000125`) and close the page.
 
 ## WordPress (JobApp.lk) guide
-FCAI → **Settings**: enter the central API base URL (`https://firstclassemployment.com`, no trailing path) and the
+FCAI → **Settings**: enter the central API base URL (`https://fcai.firstclassemployment.com`, no trailing path) and the
 `WORDPRESS_API_KEY` shared secret. FCAI → **Create Interview**: fill applicant details (passport required), pick the
 job if applicable, create — copy the secure link and send it privately. FCAI → **Interviews**: view status/scores and
 *Sync status* per row. FCAI → **Logs**: plugin/API errors. Full install steps: `docs/DEPLOYMENT.md`.
 
 ## Desktop app guide
 Install `FCAI-Setup.exe`, launch **FCAI – First Class AI**. The app opens its **Settings & Customiser** screen, where you can customise:
-- **Connection:** central server URL (default `https://firstclassemployment.com`; use `http://localhost:3000` for local testing) with **Test connection**; whether FCAI **opens directly on startup** or Settings opens first; whether to **check for desktop updates** on startup (active only if IT configured an update feed); and the **menu-bar toggle** (toggle bar — hide/show the app menu, also in View → Menu Bar).
+- **Connection:** central server URL (default `https://fcai.firstclassemployment.com`; use `http://localhost:3000` for local testing) with **Test connection**; whether FCAI **opens directly on startup** or Settings opens first; whether to **check for desktop updates** on startup (active only if IT configured an update feed); and the **menu-bar toggle** (toggle bar — hide/show the app menu, also in View → Menu Bar).
 - **Appearance:** **upload your company logo** (PNG/JPG/SVG/WebP, max 5 MB — applied to the Settings header and the app window/taskbar icon on that computer) or remove it to restore the default FCAI logo; **accent colour** picker + preset swatches (First Class gold `#c9a227` by default) applied to the Settings branding/buttons on that computer.
 - **↻ Refresh** saves your current customisations and reloads the screen; **Save settings** keeps you on the screen; **Save & open FCAI** saves and connects.
 - **Diagnostics:** open the log folder, or **reset settings** to defaults (URL, gold colour, default logo, menu bar on).

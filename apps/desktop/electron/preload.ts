@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld("fcaiDesktop", {
   chooseLogo: () => ipcRenderer.invoke("fcai:choose-logo"),
   clearLogo: () => ipcRenderer.invoke("fcai:clear-logo"),
   refreshApp: () => ipcRenderer.invoke("fcai:refresh-app"),
+  getServerLogo: () => ipcRenderer.invoke("fcai:get-server-logo"),
+  syncLogoToServer: () => ipcRenderer.invoke("fcai:sync-logo-to-server"),
   openLogFolder: () => ipcRenderer.invoke("fcai:open-log-folder"),
   openApp: () => ipcRenderer.invoke("fcai:open-app"),
   showSettings: () => ipcRenderer.invoke("fcai:show-settings"),

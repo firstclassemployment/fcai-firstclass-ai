@@ -24,7 +24,7 @@ ports between SQLite and Postgres unchanged. Back up `dev.db` (SQLite) or a `pg_
 | `DATABASE_URL` | SQLite file for dev; Postgres URL for production. |
 | `AUTH_SECRET` / `SESSION_SECRET` | ≥32-char random secrets; JWT signing. **Required in production.** |
 | `APP_URL`, `NEXT_PUBLIC_APP_URL` | Public base URL of the web app. |
-| `INTERVIEW_LINK_BASE` | Base for applicant links: `https://firstclassemployment.com/ai-interview`. Defaults to `NEXT_PUBLIC_APP_URL/ai-interview`. |
+| `INTERVIEW_LINK_BASE` | Base for applicant links: `https://fcai.firstclassemployment.com/ai-interview`. Defaults to `NEXT_PUBLIC_APP_URL/ai-interview`. |
 | `AI_PROVIDER` | `ollama` (default dev) · `anthropic` · `mock` (offline heuristic, dev only). |
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | e.g. `http://localhost:11434`, `qwen2.5-coder:7b`. Ollama is reasoning-only (no voice). |
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Optional cloud reasoning provider. |
@@ -47,14 +47,16 @@ Set secure cookies automatically in production (`NODE_ENV=production`).
 
 ## 3. WordPress plugin (installed on firstclassemployment.com)
 
-> **Domain topology warning:** WordPress and the FCAI Next.js app cannot both own the apex
-> `firstclassemployment.com/` root. Recommended production layout: WordPress stays on the apex
-> (`https://firstclassemployment.com`), FCAI runs on a subdomain such as
-> `https://fcai.firstclassemployment.com` — then set `APP_URL`/`INTERVIEW_LINK_BASE` to the subdomain,
-> the desktop app URL to the subdomain, and the WP plugin's FCAI API base URL to the subdomain.
-> (Alternative: WordPress on `www.` and FCAI on the apex.) The “WORDPRESS · WordPress integration
-> (firstclassemployment.com)” row in FCAI → Settings is a descriptive DB record only; the live
-> integration values are the WP plugin's Central API base URL + `WORDPRESS_API_KEY` (must match server `.env`).
+> **Domain topology (decided):** WordPress stays on the apex `https://firstclassemployment.com`;
+> FCAI runs on **`https://fcai.firstclassemployment.com`**. All FCAI URLs are configured for the
+> subdomain: `APP_URL`/`INTERVIEW_LINK_BASE=https://fcai.firstclassemployment.com[/ai-interview]`,
+> desktop default server URL, WP plugin Central API base URL, and Dialog delivery-report URL.
+> DNS/hosting must point the `fcai` subdomain to the FCAI Node server (with HTTPS) — until then,
+> production URLs will 404 and local testing should use `http://localhost:3000`.
+> The “WORDPRESS · WordPress integration (firstclassemployment.com)” row in FCAI → Settings is a
+> descriptive DB record only; live values are the WP plugin's Central API base URL
+> (`https://fcai.firstclassemployment.com`) + `WORDPRESS_API_KEY` (must match server `.env`).
+> Email domains are unaffected: mailboxes stay `@firstclassemployment.com` (info@/admin@).
 
 ## 3. WordPress plugin (JobApp.lk)
 1. Zip is `wordpress-plugin/fcai-wordpress-plugin.zip` → WP Admin → Plugins → Add New → Upload → Activate.

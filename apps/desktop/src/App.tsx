@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-const DEFAULT_URL = "https://firstclassemployment.com";
+const DEFAULT_URL = "https://fcai.firstclassemployment.com";
 const DEFAULT_ACCENT = "#c9a227";
 const PRESETS = ["#c9a227", "#1d4ed8", "#059669", "#dc2626", "#7c3aed", "#0d9488", "#ea580c", "#0f2048"];
 
@@ -35,6 +35,7 @@ export default function App() {
   const [showMenuBar, setShowMenuBar] = useState(true);
   const [accent, setAccent] = useState(DEFAULT_ACCENT);
   const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null);
+  const [serverLogo, setServerLogo] = useState<string | null>(null);
   const [logPath, setLogPath] = useState("");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -54,6 +55,8 @@ export default function App() {
 
   useEffect(() => {
     bridge?.getConfig().then(applyConfig).catch(() => null);
+    // Also fetch the central (server) branding logo so startup shows the uploaded company logo, not the FCE tile.
+    bridge?.getServerLogo().then((r) => { if (r?.logoDataUrl) setServerLogo(r.logoDataUrl); }).catch(() => null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -101,7 +104,10 @@ export default function App() {
       if (r?.canceled) return;
       if (!r?.ok) { setErr(r?.error || "Could not save logo."); return; }
       setLogoDataUrl(r.logoDataUrl || null);
-      setMsg("Custom logo uploaded ✓ — applied to this screen and the app window/taskbar icon. Press Save settings to persist everything together.");
+      const synced = await bridge?.syncLogoToServer().catch(() => null);
+      setMsg(synced?.ok
+        ? "Custom logo uploaded ✓ — applied on this computer AND synced to the FCAI server (sidebar/login/reports on all devices)."
+        : "Custom logo uploaded ✓ — applied on this computer (window icon + this screen). To show it in the FCAI web sidebar for everyone, sign in to FCAI in this app and upload again, or upload it in FCAI → Settings → Branding Logo.");
     } catch (e: any) { setErr(String(e?.message || e)); }
   }
 
@@ -116,7 +122,7 @@ export default function App() {
   }
 
   async function reset() {
-    if (!confirm("Reset all desktop settings to defaults (https://firstclassemployment.com, gold accent, default logo)? Your FCAI web account is not affected.")) return;
+    if (!confirm("Reset all desktop settings to defaults (https://fcai.firstclassemployment.com, gold accent, default logo)? Your FCAI web account is not affected.")) return;
     setErr(""); setMsg("");
     try {
       const restored = await bridge?.resetConfig();
@@ -143,8 +149,8 @@ export default function App() {
     <main style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, background: `linear-gradient(135deg, #0f2048 0%, #172e66 55%, ${accent}40 130%)` }}>
       <div style={{ width: "100%", maxWidth: 580 }}>
         <div style={{ textAlign: "center", color: "#fff", marginBottom: 18 }}>
-          {logoDataUrl ? (
-            <img src={logoDataUrl} alt="Custom FCAI logo" style={{ width: 72, height: 72, margin: "0 auto 12px", borderRadius: 18, objectFit: "contain", background: "#fff", display: "block" }} />
+          {(logoDataUrl || serverLogo) ? (
+            <img src={logoDataUrl || serverLogo || ""} alt="Company logo" style={{ width: 72, height: 72, margin: "0 auto 12px", borderRadius: 18, objectFit: "contain", background: "#fff", display: "block" }} />
           ) : (
             <div style={{ width: 72, height: 72, margin: "0 auto 12px", borderRadius: 18, background: accent, color: onAccent, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24, fontWeight: 900 }}>FCE</div>
           )}
@@ -164,7 +170,7 @@ export default function App() {
 
           <label style={{ display: "block", marginTop: 14 }}>
             <span style={label}>Central FCAI server URL</span>
-            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://firstclassemployment.com" style={input} />
+            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://fcai.firstclassemployment.com" style={input} />
           </label>
           {savedUrl && <p style={{ fontSize: 12, color: "#64748b", marginTop: 6 }}>Saved server: <code>{savedUrl}</code></p>}
 
@@ -193,12 +199,12 @@ export default function App() {
           <h2 style={{ marginTop: 0, color: "#1e3a8a" }}>🎨 Customise appearance</h2>
           <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
             <div style={{ textAlign: "center" }}>
-              {logoDataUrl ? (
-                <img src={logoDataUrl} alt="Your uploaded logo" style={{ width: 88, height: 88, borderRadius: 14, objectFit: "contain", background: "#f8fafc", border: "1px solid #e2e8f0" }} />
+              {(logoDataUrl || serverLogo) ? (
+                <img src={logoDataUrl || serverLogo || ""} alt="Your uploaded logo" style={{ width: 88, height: 88, borderRadius: 14, objectFit: "contain", background: "#f8fafc", border: "1px solid #e2e8f0" }} />
               ) : (
                 <div style={{ width: 88, height: 88, borderRadius: 14, background: accent, color: onAccent, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26, fontWeight: 900 }}>FCE</div>
               )}
-              <p style={{ fontSize: 11, color: "#94a3b8", marginTop: 6 }}>{logoDataUrl ? "Your custom logo" : "Default FCAI logo"}</p>
+              <p style={{ fontSize: 11, color: "#94a3b8", marginTop: 6 }}>{logoDataUrl ? "Your custom logo (this PC)" : serverLogo ? "Logo from FCAI server" : "Default FCAI logo"}</p>
             </div>
             <div style={{ flex: 1, minWidth: 220 }}>
               <p style={{ margin: "0 0 8px", fontSize: 13, color: "#475569" }}>Upload your company logo (PNG, JPG, SVG or WebP, max 5 MB). It replaces the header tile here and the app window/taskbar icon on this computer.</p>

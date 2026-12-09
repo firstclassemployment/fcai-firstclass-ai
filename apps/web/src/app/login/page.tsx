@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiPost } from "@/lib/client";
+import BrandLogo from "@/components/BrandLogo";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -22,7 +23,7 @@ export default function LoginPage() {
     <main className="flex min-h-screen items-center justify-center bg-brand-900 bg-gradient-to-br from-brand-900 via-brand-800 to-slate-900 p-4">
       <div className="w-full max-w-md">
         <div className="mb-6 text-center text-white">
-          <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-gold text-2xl font-black text-brand-900 shadow-lg">FCE</div>
+          <div className="mb-3 flex justify-center"><BrandLogo size={64} tileClassName="flex items-center justify-center rounded-2xl bg-gold font-black text-brand-900 shadow-lg" /></div>
           <h1 className="text-2xl font-bold">FCAI – First Class AI</h1>
           <p className="mt-1 text-sm text-brand-100">First Class Employment (Private) Limited · Sri Lanka</p>
           <p className="text-xs text-brand-100/70">AI Embassy Mock Interview &amp; Recruitment Management Platform</p>

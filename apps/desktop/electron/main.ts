@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell, Menu, dialog, nativeImage } from "electron";
+import { app, BrowserWindow, ipcMain, shell, Menu, dialog, nativeImage, session } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -15,7 +15,7 @@ import * as path from "path";
  *   the system browser).
  */
 
-const DEFAULT_URL = process.env.FCAI_CENTRAL_URL || "https://firstclassemployment.com";
+const DEFAULT_URL = process.env.FCAI_CENTRAL_URL || "https://fcai.firstclassemployment.com";
 
 interface FcaiSettings {
   serverUrl: string;
@@ -283,7 +283,7 @@ ipcMain.handle("fcai:save-config", (_event, input: any) => {
         showMenuBar: input?.showMenuBar !== false,
       };
   const cleaned = next.serverUrl.trim().replace(/\/$/, "");
-  if (!/^https?:\/\//i.test(cleaned)) return { ok: false, error: "Enter a valid http(s) URL, e.g. https://firstclassemployment.com" };
+  if (!/^https?:\/\//i.test(cleaned)) return { ok: false, error: "Enter a valid http(s) URL, e.g. https://fcai.firstclassemployment.com" };
   try {
     persistSettings({ ...next, serverUrl: cleaned });
     mainWindow?.setMenuBarVisibility(settings.showMenuBar);
@@ -328,6 +328,44 @@ ipcMain.handle("fcai:clear-logo", () => {
     applyWindowIcon();
     log("Custom logo removed — default FCAI logo restored.");
     return { ok: true, logoDataUrl: null };
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
+});
+ipcMain.handle("fcai:get-server-logo", async () => {
+  try {
+    const res = await fetch(`${centralUrl}/api/branding/logo`, { signal: AbortSignal.timeout(6000) });
+    if (!res.ok) return { ok: false, logoDataUrl: null };
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (!buf.byteLength || buf.byteLength > 5 * 1024 * 1024) return { ok: false, logoDataUrl: null };
+    const mime = (res.headers.get("content-type") || "image/png").split(";")[0].trim();
+    return { ok: true, logoDataUrl: `data:${mime};base64,${buf.toString("base64")}` };
+  } catch {
+    return { ok: false, logoDataUrl: null };
+  }
+});
+ipcMain.handle("fcai:sync-logo-to-server", async () => {
+  const p = logoFullPath();
+  if (!p) return { ok: false, error: "No local custom logo to sync." };
+  try {
+    const cookies = await session.defaultSession.cookies.get({ url: centralUrl });
+    const fcaiCookie = cookies.find((c) => c.name === "fcai_session");
+    if (!fcaiCookie) return { ok: false, error: "Not signed in to FCAI in this app yet — open FCAI, sign in, then upload again to sync to the server." };
+    const buf = fs.readFileSync(p);
+    const ext = path.extname(p).toLowerCase();
+    const mime = ext === ".svg" ? "image/svg+xml" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".webp" ? "image/webp" : "image/png";
+    const fd = new FormData();
+    fd.append("file", new Blob([buf], { type: mime }), path.basename(p));
+    const res = await fetch(`${centralUrl}/api/settings/branding-logo`, {
+      method: "POST",
+      headers: { Cookie: `${fcaiCookie.name}=${fcaiCookie.value}` },
+      body: fd,
+      signal: AbortSignal.timeout(20000),
+    });
+    const j: any = await res.json().catch(() => ({}));
+    if (!res.ok || j?.success === false) return { ok: false, error: j?.error || `Server returned HTTP ${res.status} (sign-in as Admin may be required).` };
+    log("Custom logo synced to FCAI server branding.");
+    return { ok: true };
   } catch (e) {
     return { ok: false, error: String(e) };
   }

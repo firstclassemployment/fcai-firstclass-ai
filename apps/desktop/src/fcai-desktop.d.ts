@@ -19,6 +19,8 @@ export interface FcaiDesktopBridge {
   chooseLogo: () => Promise<{ ok: boolean; canceled?: boolean; error?: string; logoPath?: string; logoDataUrl?: string | null }>;
   clearLogo: () => Promise<{ ok: boolean; error?: string; logoDataUrl?: string | null }>;
   refreshApp: () => Promise<{ ok: boolean }>;
+  getServerLogo: () => Promise<{ ok: boolean; logoDataUrl: string | null }>;
+  syncLogoToServer: () => Promise<{ ok: boolean; error?: string }>;
   openLogFolder: () => Promise<{ ok: boolean; error?: string; folder?: string }>;
   openApp: () => Promise<{ ok: boolean }>;
   showSettings: () => Promise<{ ok: boolean }>;

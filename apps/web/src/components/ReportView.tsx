@@ -1,6 +1,7 @@
 "use client";
 import { fmtDate, parseList, prettyStatus } from "@/lib/client";
 import { ScoreBadge } from "@/components/ui";
+import BrandLogo from "@/components/BrandLogo";
 
 export default function ReportView({ it }: { it: any }) {
   const evals = it.evaluations || [];
@@ -8,7 +9,7 @@ export default function ReportView({ it }: { it: any }) {
     <div id="print-report" className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm">
       <div className="flex items-start justify-between border-b-4 border-brand-700 pb-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-14 w-14 items-center justify-center rounded-xl bg-brand-700 text-lg font-black text-white">FCE</div>
+          <BrandLogo size={56} tileClassName="flex items-center justify-center rounded-xl bg-brand-700 font-black text-white" />
           <div>
             <h2 className="text-xl font-black text-brand-900">FCAI – First Class AI</h2>
             <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">First Class Employment (Private) Limited · Sri Lanka</p>

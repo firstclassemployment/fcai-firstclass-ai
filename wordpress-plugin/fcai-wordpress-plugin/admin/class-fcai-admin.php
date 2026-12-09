@@ -24,7 +24,7 @@ class FCAI_WP_Admin {
         if ($admin) {
             $admin->add_cap(self::CAP);
         }
-        add_option('fcai_wp_api_base', 'https://firstclassemployment.com', '', false);
+        add_option('fcai_wp_api_base', 'https://fcai.firstclassemployment.com', '', false);
     }
 
     public static function deactivate() {
@@ -244,8 +244,8 @@ class FCAI_WP_Admin {
         settings_fields('fcai_wp');
         echo '<table class="form-table" role="presentation">';
         echo '<tr><th scope="row"><label for="fcai_wp_api_base">' . esc_html__('Central FCAI API base URL', 'fcai') . '</label></th>';
-        echo '<td><input id="fcai_wp_api_base" name="' . esc_attr(FCAI_WP_API::OPT_BASE) . '" class="regular-text" value="' . esc_attr(get_option(FCAI_WP_API::OPT_BASE, '')) . '" placeholder="https://firstclassemployment.com" />';
-        echo '<p class="description">' . esc_html__('No trailing slash needed. Production example: https://firstclassemployment.com (local development: http://localhost:3000)', 'fcai') . '</p></td></tr>';
+        echo '<td><input id="fcai_wp_api_base" name="' . esc_attr(FCAI_WP_API::OPT_BASE) . '" class="regular-text" value="' . esc_attr(get_option(FCAI_WP_API::OPT_BASE, '')) . '" placeholder="https://fcai.firstclassemployment.com" />';
+        echo '<p class="description">' . esc_html__('No trailing slash needed. Production example: https://fcai.firstclassemployment.com (local development: http://localhost:3000)', 'fcai') . '</p></td></tr>';
         $key = (string) get_option(FCAI_WP_API::OPT_KEY, '');
         echo '<tr><th scope="row"><label for="fcai_wp_api_key">' . esc_html__('FCAI API key (WORDPRESS_API_KEY)', 'fcai') . '</label></th>';
         echo '<td><input id="fcai_wp_api_key" type="password" autocomplete="off" name="' . esc_attr(FCAI_WP_API::OPT_KEY) . '" class="regular-text" value="' . esc_attr($key) . '" />';

@@ -36,7 +36,7 @@ npm run dev                      :: http://localhost:3000
 
 Main admin login: **`admin@firstclassemployment.com`** (Super Administrator; password set at install via `SEED_ADMIN_PASSWORD` — on this installation it is the password requested by First Class Employment; **change it immediately in production**).
 Other seeded demo accounts (`superadmin@firstclass.lk`, `admin@firstclass.lk`, `manager@firstclass.lk`, `interviewer@firstclass.lk`) use the `SEED_ADMIN_PASSWORD` value from your `.env` on a fresh seed.
-Production website base: **https://firstclassemployment.com** (`APP_URL` / `INTERVIEW_LINK_BASE` in `.env`). For local-only testing you may override these to `http://localhost:3000`.
+Production website base: **https://fcai.firstclassemployment.com** (`APP_URL` / `INTERVIEW_LINK_BASE` in `.env`). For local-only testing you may override these to `http://localhost:3000`.
 
 ### Try the full flow
 1. Sign in → **Applicants** → create an applicant (passport number required) → **Create interview & link**

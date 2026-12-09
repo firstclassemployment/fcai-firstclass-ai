@@ -4,7 +4,7 @@ import { maskPhone } from "@/lib/services/invite";
 /**
  * Dialog eSMS delivery reports (Adeona doc §3.1.4).
  * When an SMS send includes push_notification_url (set ESMS_DELIVERY_REPORT_URL in .env
- * to https://firstclassemployment.com/api/esms/delivery-report), Dialog eSMS calls this
+ * to https://fcai.firstclassemployment.com/api/esms/delivery-report), Dialog eSMS calls this
  * endpoint as GET ?campaignId=<id>&msisdn=<mobile>&status=<1|2|3|4>:
  *   1 submitted to SMSC · 2 submission failed · 3 delivered · 4 delivery failed
  * Success emits both 1 and 3, order not guaranteed (idempotent by audit append).

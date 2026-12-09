@@ -36,7 +36,7 @@ export async function PUT(req: Request, ctx: { params: { id: string } }) {
       data.status = "LINK_GENERATED";
       const updated = await prisma.interview.update({ where: { id: ctx.params.id }, data, include: INCLUDE });
       await audit(u.id, "REGENERATE_INTERVIEW_LINK", "Interview", ctx.params.id);
-      const base = (process.env.INTERVIEW_LINK_BASE || `${process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "https://firstclassemployment.com"}/ai-interview`).replace(/\/$/, "");
+      const base = (process.env.INTERVIEW_LINK_BASE || `${process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "https://fcai.firstclassemployment.com"}/ai-interview`).replace(/\/$/, "");
       return ok({ ...shape(updated, hasPermission(u.role, "applicants:passport")), link: `${base}/${updated.reference}?token=${token}` });
     }
     const updated = await prisma.interview.update({ where: { id: ctx.params.id }, data, include: INCLUDE });

@@ -15,7 +15,7 @@ import { randomToken } from "../interview-ref";
  */
 
 export function rotateLinkBase(reference: string): string {
-  const base = (process.env.INTERVIEW_LINK_BASE || `${process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "https://firstclassemployment.com"}/ai-interview`).replace(/\/$/, "");
+  const base = (process.env.INTERVIEW_LINK_BASE || `${process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL || "https://fcai.firstclassemployment.com"}/ai-interview`).replace(/\/$/, "");
   return base;
 }
 

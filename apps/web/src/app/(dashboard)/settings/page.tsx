@@ -1,7 +1,8 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
-import { apiGet, apiPut } from "@/lib/client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { apiGet, apiPut, apiDelete } from "@/lib/client";
 import { PageHeader, Card, Field, TextInput, TextArea, FormError, Loading, btnPrimary, btnSecondary, Alert, Badge } from "@/components/ui";
+import BrandLogo from "@/components/BrandLogo";
 
 export default function SettingsPage() {
   const [data, setData] = useState<any>(null);
@@ -10,6 +11,34 @@ export default function SettingsPage() {
   const [weights, setWeights] = useState<any>({});
   const [sarah, setSarah] = useState<any>({});
   const [interview, setInterview] = useState<any>({});
+  const [logoVersion, setLogoVersion] = useState("");
+  const [logoBusy, setLogoBusy] = useState(false);
+  const logoInputRef = useRef<HTMLInputElement>(null);
+
+  async function uploadLogo() {
+    const file = logoInputRef.current?.files?.[0];
+    if (!file) return;
+    setLogoBusy(true); setErr(""); setMsg("");
+    try {
+      const fd = new FormData(); fd.append("file", file);
+      const res = await fetch("/api/settings/branding-logo", { method: "POST", body: fd, credentials: "same-origin" });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || j.success === false) throw new Error(j.error || "Logo upload failed");
+      setLogoVersion(String(Date.now()));
+      setMsg("Branding logo saved ✓ — it now appears in the sidebar, login page, reports and the desktop app.");
+      if (logoInputRef.current) logoInputRef.current.value = "";
+    } catch (e: any) { setErr(e.message); }
+    setLogoBusy(false);
+  }
+  async function removeLogo() {
+    setLogoBusy(true); setErr(""); setMsg("");
+    try {
+      await apiDelete("/api/settings/branding-logo");
+      setLogoVersion(String(Date.now()));
+      setMsg("Branding logo removed — the default FCE tile is shown again.");
+    } catch (e: any) { setErr(e.message); }
+    setLogoBusy(false);
+  }
 
   const load = useCallback(async () => {
     try {
@@ -58,6 +87,19 @@ export default function SettingsPage() {
           <div className="flex justify-between border-b py-1.5"><dt className="text-slate-500">App / link base</dt><dd className="font-mono text-xs break-all">{env.INTERVIEW_LINK_BASE || env.APP_URL || "—"}</dd></div>
         </dl>
         <p className="mt-3 text-xs text-slate-400">To switch provider set <code>AI_PROVIDER=ollama|anthropic|mock</code> in <code>apps/web/.env</code> and restart. Mock = offline heuristic (development only, clearly labelled in evaluations).</p>
+      </Card>
+
+      <Card className="mb-6 p-6">
+        <h3 className="mb-1 font-bold text-brand-900">Branding Logo</h3>
+        <p className="mb-4 text-sm text-slate-500">Upload the First Class Employment logo once here (PNG/JPG/SVG/WebP, max 5 MB). It appears in the sidebar, login page, printed reports and the desktop app — replacing the default “FCE” letter tile everywhere. The desktop customiser can also sync a logo to here when you are signed in.</p>
+        <div className="flex flex-wrap items-center gap-4">
+          <BrandLogo size={88} version={logoVersion} tileClassName="flex items-center justify-center rounded-xl bg-brand-700 font-black text-white" />
+          <div className="flex flex-wrap items-center gap-2">
+            <input ref={logoInputRef} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" className="text-sm" />
+            <button type="button" className={btnPrimary} disabled={logoBusy} onClick={uploadLogo}>{logoBusy ? "Working…" : "Upload logo"}</button>
+            <button type="button" className={btnSecondary} disabled={logoBusy} onClick={removeLogo}>Remove logo</button>
+          </div>
+        </div>
       </Card>
 
       <form onSubmit={save}>

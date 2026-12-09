@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { apiGet, apiPost } from "@/lib/client";
+import BrandLogo from "./BrandLogo";
 
 const NAV: { href: string; label: string; icon: string; perm?: string }[] = [
   { href: "/dashboard", label: "Dashboard", icon: "◈" },
@@ -36,7 +37,7 @@ export default function Sidebar() {
   const nav = (
     <>
       <div className="flex items-center gap-3 px-5 py-5">
-        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gold text-lg font-black text-brand-900">FCE</div>
+        <BrandLogo size={44} tileClassName="flex items-center justify-center rounded-xl bg-gold font-black text-brand-900" />
         <div>
           <p className="text-base font-bold leading-tight text-white">FCAI</p>
           <p className="text-[11px] leading-tight text-brand-100/80">First Class Employment (Pvt) Ltd</p>
