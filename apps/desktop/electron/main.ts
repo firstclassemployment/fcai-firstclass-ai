@@ -3,17 +3,31 @@ import * as fs from "fs";
 import * as path from "path";
 
 /**
- * FCAI desktop shell (Electron).
- * - Loads the LOCAL branded connection screen first.
- * - Once a central server URL is saved, loads the live FCAI web application
- *   (same staff UI: dashboard, applicants, interviews, reports, settings...).
+ * FCAI desktop shell (Electron) with customised user settings.
+ * - Settings screen (local, branded): central server URL, startup behaviour
+ *   (show Settings vs open FCAI directly), update-check toggle, diagnostics.
+ *   Settings persist in userData/fcai-config.json and can be changed any time
+ *   via the FCAI app menu or Ctrl+, — including from inside the web app.
+ * - Once saved / on direct-open, loads the live FCAI web application
+ *   (dashboard, applicants, interviews, reports, settings...).
  * - Secure defaults: contextIsolation, sandbox, no nodeIntegration in web content,
  *   navigation restricted to the configured FCAI origin (external links open in
  *   the system browser).
  */
 
 const DEFAULT_URL = process.env.FCAI_CENTRAL_URL || "https://firstclassemployment.com";
+
+interface FcaiSettings {
+  serverUrl: string;
+  /** false = show Settings screen on startup (default); true = open FCAI directly. */
+  openDirectly: boolean;
+  /** Only honoured when an update feed (build.publish.url) is configured in the build. */
+  checkUpdates: boolean;
+}
+const DEFAULT_SETTINGS: FcaiSettings = { serverUrl: DEFAULT_URL, openDirectly: false, checkUpdates: false };
+
 let mainWindow: BrowserWindow | null = null;
+let settings: FcaiSettings = { ...DEFAULT_SETTINGS };
 let centralUrl = DEFAULT_URL;
 
 function logFile(): string {
@@ -27,28 +41,76 @@ function log(message: string) {
 function configPath(): string {
   return path.join(app.getPath("userData"), "fcai-config.json");
 }
-function loadConfig(): string {
+function loadSettings(): FcaiSettings {
   try {
     const raw = fs.readFileSync(configPath(), "utf-8");
     const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed.serverUrl === "string" && /^https?:\/\//i.test(parsed.serverUrl)) {
-      return parsed.serverUrl.replace(/\/$/, "");
-    }
+    const merged: FcaiSettings = { ...DEFAULT_SETTINGS, ...(parsed || {}) };
+    if (typeof merged.serverUrl !== "string" || !/^https?:\/\//i.test(merged.serverUrl)) merged.serverUrl = DEFAULT_URL;
+    merged.serverUrl = merged.serverUrl.replace(/\/$/, "");
+    merged.openDirectly = merged.openDirectly === true;
+    merged.checkUpdates = merged.checkUpdates === true;
+    return merged;
   } catch { /* no config yet */ }
-  return DEFAULT_URL;
+  return { ...DEFAULT_SETTINGS };
 }
-function saveConfig(url: string) {
-  centralUrl = url.replace(/\/$/, "");
+function persistSettings(next: FcaiSettings) {
+  settings = { ...next, serverUrl: next.serverUrl.replace(/\/$/, "") };
+  centralUrl = settings.serverUrl;
   fs.mkdirSync(path.dirname(configPath()), { recursive: true });
-  fs.writeFileSync(configPath(), JSON.stringify({ serverUrl: centralUrl }, null, 2));
+  fs.writeFileSync(configPath(), JSON.stringify(settings, null, 2));
+}
+function resetSettings(): FcaiSettings {
+  try { fs.rmSync(configPath(), { force: true }); } catch { /* ignore */ }
+  settings = { ...DEFAULT_SETTINGS };
+  centralUrl = settings.serverUrl;
+  return settings;
 }
 
 function originOf(u: string): string {
   try { return new URL(u).origin; } catch { return ""; }
 }
 
+function buildMenu() {
+  const template: Electron.MenuItemConstructorOptions[] = [
+    {
+      label: "FCAI",
+      submenu: [
+        { label: "Open FCAI", accelerator: "CommandOrControl+Enter", click: () => showCentralApp() },
+        { label: "Settings…", accelerator: "CommandOrControl+,", click: () => showConnectionScreen() },
+        { type: "separator" },
+        { label: "Reload", accelerator: "CommandOrControl+R", role: "reload" },
+        { label: "Toggle Developer Tools", accelerator: "CommandOrControl+Shift+I", role: "toggleDevTools" },
+        { type: "separator" },
+        { label: "Quit FCAI", accelerator: "CommandOrControl+Q", role: "quit" },
+      ],
+    },
+    {
+      label: "Edit",
+      submenu: [
+        { label: "Undo", accelerator: "CommandOrControl+Z", role: "undo" },
+        { label: "Redo", accelerator: "CommandOrControl+Shift+Z", role: "redo" },
+        { type: "separator" },
+        { label: "Cut", accelerator: "CommandOrControl+X", role: "cut" },
+        { label: "Copy", accelerator: "CommandOrControl+C", role: "copy" },
+        { label: "Paste", accelerator: "CommandOrControl+V", role: "paste" },
+        { label: "Select All", accelerator: "CommandOrControl+A", role: "selectAll" },
+      ],
+    },
+    {
+      label: "View",
+      submenu: [
+        { label: "Zoom In", accelerator: "CommandOrControl+Plus", role: "zoomIn" },
+        { label: "Zoom Out", accelerator: "CommandOrControl+-", role: "zoomOut" },
+        { label: "Actual Size", accelerator: "CommandOrControl+0", role: "resetZoom" },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
 function createWindow() {
-  Menu.setApplicationMenu(null);
+  buildMenu();
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 840,
@@ -80,7 +142,12 @@ function createWindow() {
     log(`Failed to load ${url} (${code} ${desc})`);
   });
 
-  showConnectionScreen();
+  if (settings.openDirectly) {
+    log("Startup behaviour: opening FCAI directly (Settings skipped).");
+    showCentralApp();
+  } else {
+    showConnectionScreen();
+  }
   mainWindow.on("closed", () => { mainWindow = null; });
 }
 
@@ -111,15 +178,17 @@ function showCentralApp() {
 
 function initAutoUpdate() {
   try {
+    if (!settings.checkUpdates) {
+      log("Auto-update check disabled in Settings — skipping.");
+      return;
+    }
     // Only initialise when a real update feed URL is configured in package.json build.publish.url;
-    // otherwise log once and skip silently (no update server in this delivery).
+    // otherwise skip silently (no update server in this delivery).
     try {
       const pkg = JSON.parse(fs.readFileSync(path.join(app.getAppPath(), "package.json"), "utf-8"));
       const publishUrl = pkg?.build?.publish?.url;
-      if (!publishUrl) { log("Auto-update not configured (no publish URL) — skipping update check."); return; }
+      if (!publishUrl) { log("Auto-update enabled in Settings but no publish URL is configured — skipping."); return; }
     } catch { /* fall through to updater attempt below */ }
-    // electron-updater is optional: only active when a publish URL is configured
-    // in package.json ("build.publish.url"). Without it the app simply logs and continues.
     const { autoUpdater } = require("electron-updater") as typeof import("electron-updater");
     autoUpdater.logger = null;
     autoUpdater.autoDownload = false;
@@ -132,7 +201,8 @@ function initAutoUpdate() {
 }
 
 app.whenReady().then(() => {
-  centralUrl = loadConfig();
+  settings = loadSettings();
+  centralUrl = settings.serverUrl;
   createWindow();
   initAutoUpdate();
   app.on("activate", () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
@@ -140,19 +210,39 @@ app.whenReady().then(() => {
 
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 
-ipcMain.handle("fcai:get-config", () => ({ serverUrl: centralUrl, logPath: logFile() }));
+ipcMain.handle("fcai:get-config", () => ({ ...settings, logPath: logFile() }));
 ipcMain.handle("fcai:log-path", () => logFile());
-ipcMain.handle("fcai:save-config", (_event, serverUrl: string) => {
-  const cleaned = String(serverUrl || "").trim().replace(/\/$/, "");
+ipcMain.handle("fcai:save-config", (_event, input: any) => {
+  // Accept either a full settings object (current UI) or a bare URL string (back-compat).
+  const next: FcaiSettings = typeof input === "string"
+    ? { ...settings, serverUrl: input }
+    : {
+        serverUrl: String(input?.serverUrl || settings.serverUrl),
+        openDirectly: input?.openDirectly === true,
+        checkUpdates: input?.checkUpdates === true,
+      };
+  const cleaned = next.serverUrl.trim().replace(/\/$/, "");
   if (!/^https?:\/\//i.test(cleaned)) return { ok: false, error: "Enter a valid http(s) URL, e.g. https://firstclassemployment.com" };
   try {
-    saveConfig(cleaned);
-    log(`Server URL saved: ${centralUrl}`);
-    return { ok: true, serverUrl: centralUrl };
+    persistSettings({ ...next, serverUrl: cleaned });
+    log(`Settings saved: serverUrl=${centralUrl} openDirectly=${settings.openDirectly} checkUpdates=${settings.checkUpdates}`);
+    return { ok: true, ...settings };
   } catch (e) {
     return { ok: false, error: String(e) };
   }
 });
+ipcMain.handle("fcai:reset-config", () => {
+  const restored = resetSettings();
+  log("Settings reset to defaults.");
+  showConnectionScreen();
+  return { ok: true, ...restored, logPath: logFile() };
+});
+ipcMain.handle("fcai:open-log-folder", async () => {
+  const folder = path.dirname(logFile());
+  const err = await shell.openPath(folder);
+  return { ok: err === "", error: err || undefined, folder };
+});
+ipcMain.handle("fcai:show-settings", () => { showConnectionScreen(); return { ok: true }; });
 ipcMain.handle("fcai:open-app", () => { showCentralApp(); return { ok: true }; });
 ipcMain.handle("fcai:check-server", async (_event, serverUrl: string) => {
   const base = String(serverUrl || centralUrl).replace(/\/$/, "");

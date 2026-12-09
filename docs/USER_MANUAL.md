@@ -45,9 +45,15 @@ job if applicable, create — copy the secure link and send it privately. FCAI �
 *Sync status* per row. FCAI → **Logs**: plugin/API errors. Full install steps: `docs/DEPLOYMENT.md`.
 
 ## Desktop app guide
-Install `FCAI-Setup.exe`, launch **FCAI – First Class AI**, enter your central server URL (the address where FCAI runs,
-e.g. `https://firstclassemployment.com` or `http://localhost:3000` for local testing), **Test connection**, then
-**Save & open FCAI** and sign in with your staff account. Everything else works as in the browser.
+Install `FCAI-Setup.exe`, launch **FCAI – First Class AI**. The app opens its **Settings** screen, where you can customise:
+the central server URL (default `https://firstclassemployment.com`; use `http://localhost:3000` for local testing),
+**Test connection**, whether FCAI **opens directly on startup** or the Settings screen opens first, whether to
+**check for desktop updates** on startup (active only if IT configured an update feed), and diagnostics
+(open the log folder, or **reset settings** to defaults). **Save settings** keeps you on the screen;
+**Save & open FCAI** saves and connects. Settings persist on that computer only (staff data stays on the server).
+Inside FCAI, press **Ctrl + ,** or use the **FCAI → Settings** app menu to return to these settings at any time
+(the menu also provides Reload, zoom, and standard Edit commands). Sign in with your staff account — everything
+else works exactly as in the browser.
 
 ## Troubleshooting
 - *“Invalid or expired interview link”* → the token expired (default 72h) or was regenerated. Staff: regenerate the link on the interview and resend.

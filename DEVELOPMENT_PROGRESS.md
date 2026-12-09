@@ -18,7 +18,7 @@ Statuses: NOT STARTED · IN PROGRESS · IMPLEMENTED · TESTED · BLOCKED. A modu
 | 11 | Semantic evaluation + scoring + human review | TESTED | Live Ollama score 87/100 with criterion scores/missing info; weights configurable in Settings + DB; review/correct/finalise endpoints tested via smoke (scores 0–100, overall recomputed). |
 | 12 | Reports (print/PDF) | IMPLEMENTED | Branded report view (details, Q&A, per-answer scores, strengths/improvements, reviewer comments, advisory label) + browser print→PDF; Reports list page. |
 | 13 | WordPress plugin + ZIP | IMPLEMENTED | Full admin (settings/dashboard/create/interviews/logs), central `/api/wp/*` verified end-to-end (401 wrong key; 201 create). PHP not executed locally (no PHP/WP runtime) — **not TESTED on live WordPress**; see TODO. ZIP: `fcai-wordpress-plugin.zip`. |
-| 14 | Electron desktop + `FCAI-Setup.exe` | TESTED | Vite + Electron builds clean; electron-builder NSIS produced `FCAI-Setup.exe` (81,042,487 bytes, copied to project root); packaged `win-unpacked` app launched and stayed alive (process + log verified), then stopped. Auto-update correctly no-ops when no publish URL is configured. |
+| 14 | Electron desktop + `FCAI-Setup.exe` | TESTED | Vite + Electron builds clean; electron-builder NSIS produced `FCAI-Setup.exe` (copied to project root); packaged `win-unpacked` app launched and stayed alive (process + log verified), then stopped. Includes customised Settings (server URL, direct-open on startup, update-check toggle, log folder, reset) persisted per computer, plus an FCAI app menu (Ctrl+, returns to Settings). Auto-update correctly no-ops when disabled or no publish URL is configured. |
 | 15 | Production build | TESTED | `next build` clean, 37 routes. |
 
 ## Errors encountered & fixed

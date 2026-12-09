@@ -1,5 +1,10 @@
 # FCAI Changelog
 
+## Unreleased — Desktop customised settings
+- Electron desktop Settings screen: customisable central server URL (persisted), startup behaviour (show Settings vs open FCAI directly), update-check toggle, open-log-folder diagnostics, and reset-to-defaults. Settings persist per computer in `fcai-config.json` and are honoured by the main process (direct-open on launch, update check only when enabled + a publish URL is configured).
+- App menu added (previously none): FCAI → Open FCAI / Settings… (Ctrl+,) / Reload / Developer Tools / Quit, plus Edit and View (zoom) menus so web content editing/zoom behaves normally.
+- Production website set to `https://firstclassemployment.com`; seeded primary administrator `admin@firstclassemployment.com` (password via `SEED_ADMIN_PASSWORD`, hashed — never committed).
+
 ## 1.0.0 — Initial delivery (2026-12-09)
 - **Central web application** (`apps/web`): Next.js 14 + TS + Tailwind + Prisma; staff auth (bcrypt + JWT cookie), 8-role RBAC, audit log.
   Modules: dashboard, employers, countries, jobs/occupations, visa categories, applicants (+ private documents, passport masking),

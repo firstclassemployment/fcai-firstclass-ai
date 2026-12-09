@@ -1,14 +1,18 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 /**
- * Minimal, safe bridge: the renderer (local config screen) can read/save the
- * central server URL and ask the main process to open the FCAI web app.
- * No Node, filesystem or shell access is exposed to web content.
+ * Minimal, safe bridge for the desktop Settings screen.
+ * Exposes settings read/save/reset, server check, log-folder open and
+ * navigation helpers only — no Node, filesystem or shell access.
  */
 contextBridge.exposeInMainWorld("fcaiDesktop", {
   getConfig: () => ipcRenderer.invoke("fcai:get-config"),
-  saveConfig: (serverUrl: string) => ipcRenderer.invoke("fcai:save-config", serverUrl),
+  saveConfig: (settings: { serverUrl: string; openDirectly: boolean; checkUpdates: boolean }) =>
+    ipcRenderer.invoke("fcai:save-config", settings),
+  resetConfig: () => ipcRenderer.invoke("fcai:reset-config"),
+  openLogFolder: () => ipcRenderer.invoke("fcai:open-log-folder"),
   openApp: () => ipcRenderer.invoke("fcai:open-app"),
+  showSettings: () => ipcRenderer.invoke("fcai:show-settings"),
   checkServer: (serverUrl: string) => ipcRenderer.invoke("fcai:check-server", serverUrl),
   getLogPath: () => ipcRenderer.invoke("fcai:log-path"),
 });
