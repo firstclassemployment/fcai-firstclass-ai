@@ -1,5 +1,9 @@
 import { readBrandingLogo, getBrandingLogoMeta } from "@/lib/services/branding";
 
+// Always dynamic: reads DB + file at request time (must NOT prerender at build —
+// a DB query during `next build` fails the whole build when the DB isn't reachable yet).
+export const dynamic = "force-dynamic";
+
 /** Public read-only brand logo (used by sidebar/login/reports/desktop). 404 when none uploaded. */
 export async function GET() {
   const logo = await readBrandingLogo();

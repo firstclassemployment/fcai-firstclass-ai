@@ -1,6 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { maskPhone } from "@/lib/services/invite";
 
+// Always dynamic: writes an audit row per callback; must never prerender at build.
+export const dynamic = "force-dynamic";
+
 /**
  * Dialog eSMS delivery reports (Adeona doc §3.1.4).
  * When an SMS send includes push_notification_url (set ESMS_DELIVERY_REPORT_URL in .env

@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev -p 3000",
-    "build": "next build",
+    "build": "node scripts/build.js",
     "build:hostinger": "prisma generate --schema=prisma/schema.mysql.prisma && next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
