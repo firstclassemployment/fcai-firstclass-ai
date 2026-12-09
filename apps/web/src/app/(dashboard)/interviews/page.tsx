@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { apiGet, apiPost, fmtDate, prettyStatus } from "@/lib/client";
 import { PageHeader, Card, Field, TextInput, SelectInput, FormError, EmptyState, Loading, SearchBar, btnPrimary, btnSecondary, Badge, ScoreBadge, Alert, CopyButton } from "@/components/ui";
+import InviteDialog from "@/components/InviteDialog";
 
 const STATUSES = ["", "DRAFT","PENDING","INVITATION_SENT","LINK_GENERATED","NOT_STARTED","STARTED","IN_PROGRESS","COMPLETED","EXPIRED","CANCELLED","REVIEWED"];
 const TYPES: Record<string, string> = { EMBASSY_MOCK: "Embassy Mock", EMPLOYER: "Employer", TECHNICAL: "Technical (occupation)", COMMUNICATION: "Communication", PRACTICE: "Practice" };
@@ -18,6 +19,7 @@ function InterviewsPage() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const [linkNotice, setLinkNotice] = useState<{ reference: string; link: string } | null>(null);
+  const [inviteFor, setInviteFor] = useState<any>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -57,7 +59,7 @@ function InterviewsPage() {
         <Card className="overflow-x-auto">
           <table className="w-full min-w-[820px] text-left text-sm">
             <thead><tr className="border-b bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-              <th className="px-4 py-3">Reference</th><th className="px-4 py-3">Applicant</th><th className="px-4 py-3">Employer / Country / Job</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Scheduled</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Score</th>
+              <th className="px-4 py-3">Reference</th><th className="px-4 py-3">Applicant</th><th className="px-4 py-3">Employer / Country / Job</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Scheduled</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Score</th><th className="px-4 py-3">Invite</th>
             </tr></thead>
             <tbody>
               {items.map(i => (
@@ -69,6 +71,7 @@ function InterviewsPage() {
                   <td className="px-4 py-3 text-slate-500">{fmtDate(i.scheduledAt)}</td>
                   <td className="px-4 py-3"><Badge value={i.status} /></td>
                   <td className="px-4 py-3"><ScoreBadge score={i.overallScore} /></td>
+                  <td className="px-4 py-3"><button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => setInviteFor(i)}>✉️ Invite</button></td>
                 </tr>
               ))}
             </tbody>
@@ -82,6 +85,7 @@ function InterviewsPage() {
           </div>
         </Card>
       )}
+      <InviteDialog interview={inviteFor} open={!!inviteFor} onClose={() => setInviteFor(null)} />
     </div>
   );
 }

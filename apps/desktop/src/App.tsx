@@ -1,12 +1,40 @@
 import { useEffect, useState } from "react";
 
 const DEFAULT_URL = "https://firstclassemployment.com";
+const DEFAULT_ACCENT = "#c9a227";
+const PRESETS = ["#c9a227", "#1d4ed8", "#059669", "#dc2626", "#7c3aed", "#0d9488", "#ea580c", "#0f2048"];
+
+function textOn(hex: string): string {
+  const h = hex.replace("#", "");
+  if (h.length !== 6) return "#fff";
+  const r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.62 ? "#0f2048" : "#ffffff";
+}
+
+function Toggle({ checked, onChange, accent, label, hint }: { checked: boolean; onChange: (v: boolean) => void; accent: string; label: string; hint?: string }) {
+  return (
+    <div style={{ display: "flex", gap: 12, alignItems: "flex-start", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 10, padding: "12px 14px", marginTop: 12 }}>
+      <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)}
+        style={{ flexShrink: 0, width: 46, height: 26, borderRadius: 999, border: "none", padding: 3, cursor: "pointer", background: checked ? accent : "#cbd5e1", transition: "background .15s" }}>
+        <span style={{ display: "block", width: 20, height: 20, borderRadius: "50%", background: "#fff", boxShadow: "0 1px 3px rgba(0,0,0,.3)", transform: checked ? "translateX(20px)" : "translateX(0)", transition: "transform .15s" }} />
+      </button>
+      <span style={{ fontSize: 14 }}>
+        <strong>{label}</strong>
+        {hint && <span style={{ display: "block", color: "#64748b", fontSize: 12, marginTop: 2 }}>{hint}</span>}
+      </span>
+    </div>
+  );
+}
 
 export default function App() {
   const [url, setUrl] = useState(DEFAULT_URL);
   const [savedUrl, setSavedUrl] = useState("");
   const [openDirectly, setOpenDirectly] = useState(false);
   const [checkUpdates, setCheckUpdates] = useState(false);
+  const [showMenuBar, setShowMenuBar] = useState(true);
+  const [accent, setAccent] = useState(DEFAULT_ACCENT);
+  const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null);
   const [logPath, setLogPath] = useState("");
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
@@ -14,10 +42,13 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const bridge = typeof window !== "undefined" ? window.fcaiDesktop : undefined;
 
-  function applyConfig(c: { serverUrl?: string; openDirectly?: boolean; checkUpdates?: boolean; logPath?: string }) {
+  function applyConfig(c: any) {
     if (c?.serverUrl) { setUrl(c.serverUrl); setSavedUrl(c.serverUrl); }
     setOpenDirectly(c?.openDirectly === true);
     setCheckUpdates(c?.checkUpdates === true);
+    if (typeof c?.showMenuBar === "boolean") setShowMenuBar(c.showMenuBar);
+    if (typeof c?.accentColor === "string" && /^#[0-9a-fA-F]{6}$/.test(c.accentColor)) setAccent(c.accentColor);
+    if ("logoDataUrl" in c) setLogoDataUrl(c.logoDataUrl || null);
     if (c?.logPath) setLogPath(c.logPath);
   }
 
@@ -25,6 +56,13 @@ export default function App() {
     bridge?.getConfig().then(applyConfig).catch(() => null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  async function persist(): Promise<boolean> {
+    const saved = await bridge?.saveConfig({ serverUrl: url.trim(), openDirectly, checkUpdates, accentColor: accent, showMenuBar });
+    if (saved && !saved.ok) { setErr(saved.error || "Could not save settings."); return false; }
+    if (saved) applyConfig(saved);
+    return true;
+  }
 
   async function check() {
     setChecking(true); setErr(""); setMsg("");
@@ -39,17 +77,45 @@ export default function App() {
   async function save(openAfter: boolean) {
     setErr(""); setMsg(""); setBusy(true);
     try {
-      const saved = await bridge?.saveConfig({ serverUrl: url.trim(), openDirectly, checkUpdates });
-      if (saved && !saved.ok) { setErr(saved.error || "Could not save settings."); setBusy(false); return; }
-      if (saved) applyConfig(saved);
+      if (!(await persist())) { setBusy(false); return; }
       setMsg(openAfter ? "Settings saved — opening FCAI…" : "Settings saved ✓");
       if (openAfter) await bridge?.openApp();
     } catch (e: any) { setErr(String(e?.message || e)); }
     setBusy(false);
   }
 
+  async function refresh() {
+    setErr(""); setMsg("");
+    try {
+      if (!(await persist())) return; // save current customisations first so Refresh keeps them
+      setMsg("Refreshing…");
+      await bridge?.refreshApp();
+    } catch (e: any) { setErr(String(e?.message || e)); }
+  }
+
+  async function uploadLogo() {
+    setErr(""); setMsg("");
+    try {
+      const r = await bridge?.chooseLogo();
+      if (r?.canceled) return;
+      if (!r?.ok) { setErr(r?.error || "Could not save logo."); return; }
+      setLogoDataUrl(r.logoDataUrl || null);
+      setMsg("Custom logo uploaded ✓ — applied to this screen and the app window/taskbar icon. Press Save settings to persist everything together.");
+    } catch (e: any) { setErr(String(e?.message || e)); }
+  }
+
+  async function removeLogo() {
+    setErr(""); setMsg("");
+    try {
+      const r = await bridge?.clearLogo();
+      if (!r?.ok) { setErr(r?.error || "Could not remove logo."); return; }
+      setLogoDataUrl(null);
+      setMsg("Custom logo removed — default FCAI logo restored ✓");
+    } catch (e: any) { setErr(String(e?.message || e)); }
+  }
+
   async function reset() {
-    if (!confirm("Reset all desktop settings to defaults (https://firstclassemployment.com)? Your FCAI web account is not affected.")) return;
+    if (!confirm("Reset all desktop settings to defaults (https://firstclassemployment.com, gold accent, default logo)? Your FCAI web account is not affected.")) return;
     setErr(""); setMsg("");
     try {
       const restored = await bridge?.resetConfig();
@@ -70,20 +136,27 @@ export default function App() {
   const label: React.CSSProperties = { display: "block", fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".04em", color: "#64748b", marginBottom: 6 };
   const input: React.CSSProperties = { width: "100%", padding: "10px 12px", border: "1px solid #cbd5e1", borderRadius: 8, fontSize: 14, boxSizing: "border-box" };
   const btnSecondary: React.CSSProperties = { padding: "10px 16px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", fontWeight: 700, cursor: "pointer" };
-  const toggleRow: React.CSSProperties = { display: "flex", gap: 10, alignItems: "flex-start", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 10, padding: "12px 14px", marginTop: 12, cursor: "pointer" };
+  const onAccent = textOn(accent);
 
   return (
-    <main style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+    <main style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, background: `linear-gradient(135deg, #0f2048 0%, #172e66 55%, ${accent}40 130%)` }}>
       <div style={{ width: "100%", maxWidth: 580 }}>
         <div style={{ textAlign: "center", color: "#fff", marginBottom: 18 }}>
-          <div style={{ width: 72, height: 72, margin: "0 auto 12px", borderRadius: 18, background: "#c9a227", color: "#0f2048", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24, fontWeight: 900 }}>FCE</div>
+          {logoDataUrl ? (
+            <img src={logoDataUrl} alt="Custom FCAI logo" style={{ width: 72, height: 72, margin: "0 auto 12px", borderRadius: 18, objectFit: "contain", background: "#fff", display: "block" }} />
+          ) : (
+            <div style={{ width: 72, height: 72, margin: "0 auto 12px", borderRadius: 18, background: accent, color: onAccent, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 24, fontWeight: 900 }}>FCE</div>
+          )}
           <h1 style={{ margin: 0, fontSize: 26 }}>FCAI – First Class AI</h1>
-          <p style={{ margin: "6px 0 0", color: "#bfcdea", fontSize: 14 }}>Desktop Settings · First Class Employment (Private) Limited, Sri Lanka</p>
+          <p style={{ margin: "6px 0 0", color: "#bfcdea", fontSize: 14 }}>Desktop Settings &amp; Customiser · First Class Employment (Private) Limited</p>
         </div>
 
         <section style={card}>
-          <h2 style={{ marginTop: 0, color: "#1e3a8a" }}>⚙️ Connection settings</h2>
-          <p style={{ color: "#5b6b82", fontSize: 14, lineHeight: 1.55, marginTop: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+            <h2 style={{ margin: 0, color: "#1e3a8a" }}>⚙️ Connection settings</h2>
+            <button type="button" onClick={refresh} disabled={!bridge} title="Save current customisations, then reload this screen" style={{ ...btnSecondary, padding: "7px 12px", fontSize: 13 }}>↻ Refresh</button>
+          </div>
+          <p style={{ color: "#5b6b82", fontSize: 14, lineHeight: 1.55 }}>
             Customise how this desktop app connects to the central FCAI server. Settings are saved on this computer only;
             staff sign-in and all data remain on the central server.
           </p>
@@ -94,26 +167,12 @@ export default function App() {
           </label>
           {savedUrl && <p style={{ fontSize: 12, color: "#64748b", marginTop: 6 }}>Saved server: <code>{savedUrl}</code></p>}
 
-          <label style={toggleRow}>
-            <input type="checkbox" checked={openDirectly} onChange={(e) => setOpenDirectly(e.target.checked)} style={{ marginTop: 3, width: 16, height: 16 }} />
-            <span style={{ fontSize: 14 }}>
-              <strong>Open FCAI directly on startup</strong>
-              <span style={{ display: "block", color: "#64748b", fontSize: 12, marginTop: 2 }}>
-                On: the app opens the FCAI web system immediately. Off (default): this Settings screen opens first.
-                You can return here any time with <strong>Ctrl + ,</strong> or the FCAI menu.
-              </span>
-            </span>
-          </label>
-
-          <label style={toggleRow}>
-            <input type="checkbox" checked={checkUpdates} onChange={(e) => setCheckUpdates(e.target.checked)} style={{ marginTop: 3, width: 16, height: 16 }} />
-            <span style={{ fontSize: 14 }}>
-              <strong>Check for desktop app updates on startup</strong>
-              <span style={{ display: "block", color: "#64748b", fontSize: 12, marginTop: 2 }}>
-                Only takes effect if your IT administrator has configured an update feed in this build.
-              </span>
-            </span>
-          </label>
+          <Toggle checked={openDirectly} onChange={setOpenDirectly} accent={accent} label="Open FCAI directly on startup"
+            hint="On: the app opens the FCAI web system immediately. Off (default): this Settings screen opens first. Return here any time with Ctrl + , or the FCAI menu." />
+          <Toggle checked={checkUpdates} onChange={setCheckUpdates} accent={accent} label="Check for desktop app updates on startup"
+            hint="Only takes effect if your IT administrator has configured an update feed in this build." />
+          <Toggle checked={showMenuBar} onChange={setShowMenuBar} accent={accent} label="Show menu bar (toggle bar)"
+            hint="Shows the FCAI / Edit / View menu at the top of the window. Turn off for a full-screen look; press Alt to reveal it, or use Ctrl + , for Settings." />
 
           {msg && <div style={{ background: "#ecfdf5", border: "1px solid #a7f3d0", color: "#065f46", borderRadius: 8, padding: "10px 12px", fontSize: 14, marginTop: 14 }}>{msg}</div>}
           {err && <div style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", borderRadius: 8, padding: "10px 12px", fontSize: 14, marginTop: 14 }}>{err}</div>}
@@ -123,9 +182,44 @@ export default function App() {
             <button onClick={check} disabled={checking || busy || !bridge} style={btnSecondary}>{checking ? "Checking…" : "Test connection"}</button>
             <button onClick={() => save(false)} disabled={busy || !bridge} style={btnSecondary}>{busy ? "Saving…" : "Save settings"}</button>
             <button onClick={() => save(true)} disabled={busy || !bridge}
-              style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: "#1d4ed8", color: "#fff", fontWeight: 800, cursor: "pointer", flex: 1 }}>
+              style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: accent, color: onAccent, fontWeight: 800, cursor: "pointer", flex: 1 }}>
               Save &amp; open FCAI
             </button>
+          </div>
+        </section>
+
+        <section style={{ ...card, marginTop: 16 }}>
+          <h2 style={{ marginTop: 0, color: "#1e3a8a" }}>🎨 Customise appearance</h2>
+          <div style={{ display: "flex", gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}>
+            <div style={{ textAlign: "center" }}>
+              {logoDataUrl ? (
+                <img src={logoDataUrl} alt="Your uploaded logo" style={{ width: 88, height: 88, borderRadius: 14, objectFit: "contain", background: "#f8fafc", border: "1px solid #e2e8f0" }} />
+              ) : (
+                <div style={{ width: 88, height: 88, borderRadius: 14, background: accent, color: onAccent, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26, fontWeight: 900 }}>FCE</div>
+              )}
+              <p style={{ fontSize: 11, color: "#94a3b8", marginTop: 6 }}>{logoDataUrl ? "Your custom logo" : "Default FCAI logo"}</p>
+            </div>
+            <div style={{ flex: 1, minWidth: 220 }}>
+              <p style={{ margin: "0 0 8px", fontSize: 13, color: "#475569" }}>Upload your company logo (PNG, JPG, SVG or WebP, max 5 MB). It replaces the header tile here and the app window/taskbar icon on this computer.</p>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button type="button" onClick={uploadLogo} disabled={!bridge} style={btnSecondary}>🖼️ Upload logo</button>
+                <button type="button" onClick={removeLogo} disabled={!bridge || !logoDataUrl} style={btnSecondary}>Remove logo</button>
+              </div>
+              <label style={{ display: "block", marginTop: 16 }}>
+                <span style={label}>Accent colour</span>
+                <span style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                  <input type="color" value={accent} onChange={(e) => setAccent(e.target.value)} style={{ width: 52, height: 40, border: "1px solid #cbd5e1", borderRadius: 8, background: "#fff", cursor: "pointer" }} />
+                  <input value={accent} onChange={(e) => { const v = e.target.value; setAccent(v); }} style={{ ...input, width: 130 }} aria-label="Accent colour hex" />
+                  <span style={{ display: "flex", gap: 6 }}>
+                    {PRESETS.map((c) => (
+                      <button key={c} type="button" title={c} onClick={() => setAccent(c)}
+                        style={{ width: 28, height: 28, borderRadius: "50%", background: c, border: accent.toLowerCase() === c ? "3px solid #0f2048" : "2px solid #e2e8f0", cursor: "pointer" }} />
+                    ))}
+                  </span>
+                </span>
+              </label>
+              <p style={{ fontSize: 12, color: "#94a3b8", marginTop: 8 }}>First Class gold is the default (#c9a227). Colour applies to this Settings screen branding and buttons on this computer; the FCAI web system keeps its own First Class Employment branding.</p>
+            </div>
           </div>
         </section>
 
@@ -142,8 +236,7 @@ export default function App() {
             </button>
           </div>
           <p style={{ color: "#94a3b8", fontSize: 12, marginTop: 12 }}>
-            Tip: inside FCAI, press <strong>Ctrl + ,</strong> (or FCAI → Settings in the app menu) to come back here any time.
-            Use HTTPS for the server URL in production.
+            Tip: inside FCAI, press <strong>Ctrl + ,</strong> (or FCAI → Settings in the app menu) to come back here any time. Use <strong>↻ Refresh</strong> above to save and reload this screen. Use HTTPS for the server URL in production.
           </p>
         </section>
 

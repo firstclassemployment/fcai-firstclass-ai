@@ -5,6 +5,7 @@ import Link from "next/link";
 import { apiGet, apiPost, apiPut, fmtDate, parseList, prettyStatus } from "@/lib/client";
 import { PageHeader, Card, Field, TextArea, SelectInput, FormError, Loading, Alert, Badge, ScoreBadge, btnPrimary, btnSecondary, CopyButton } from "@/components/ui";
 import ReportView from "@/components/ReportView";
+import InviteDialog from "@/components/InviteDialog";
 
 function evList(v: unknown): string[] { return parseList(v); }
 
@@ -19,6 +20,7 @@ export default function InterviewDetailPage() {
   const [status, setStatus] = useState("");
   const [reviewEdits, setReviewEdits] = useState<Record<string, { score: string; comment: string }>>({});
   const [link, setLink] = useState("");
+  const [inviteOpen, setInviteOpen] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -63,6 +65,7 @@ export default function InterviewDetailPage() {
       <PageHeader title={it.reference} subtitle={`${it.applicant?.fullName} · ${it.occupationName || it.job?.title || ""} · ${it.country?.name || ""} · ${it.employer?.companyName || ""}`}
         actions={<>
           <span className="flex items-center gap-2"><Badge value={it.status} /><ScoreBadge score={it.overallScore} /></span>
+          <button className={btnPrimary} onClick={() => setInviteOpen(true)}>✉️ Invite applicant</button>
           <button className={btnSecondary} onClick={regenerate}>Regenerate secure link</button>
           <button className={btnPrimary} onClick={() => window.print()}>🖨️ Print / PDF report</button>
         </>} />
@@ -188,6 +191,7 @@ export default function InterviewDetailPage() {
       )}
 
       {tab === "report" && <ReportView it={it} />}
+      <InviteDialog interview={it} open={inviteOpen} onClose={() => setInviteOpen(false)} />
       {/* Printable report is also rendered (hidden on screen in other tabs via print CSS in ReportView when active) */}
     </div>
   );

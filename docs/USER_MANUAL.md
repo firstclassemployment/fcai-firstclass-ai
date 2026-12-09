@@ -17,6 +17,14 @@ Your sidebar only shows modules your role may use.
    (Embassy Mock / Employer / Technical / Communication / Practice), mode (Assessment = no coaching, scores hidden;
    Practice = feedback shown), language, schedule, assigned staff. Copy the secure link and send it to the applicant
    **through a private channel only** (email/SMS/WhatsApp to the applicant — never publicly).
+   Or use **✉️ Invite applicant** (interview screen or list) to send it for you — every send generates a
+   **fresh secure link** (previous links stop working): **Email** via the server's SMTP settings (if SMTP isn't
+   configured yet, FCAI prepares the message/link for you to copy); **WhatsApp (no API)** prepares a `wa.me`
+   message on the applicant's number for you to open and press send in WhatsApp — no WhatsApp API or key needed;
+   **SMS** opens the eSMS dialog — choose **Dialog eSMS** (enter your API **username & password**, optional sender
+   mask) or **e-SMS.lk** (Bearer API token + approved sender ID), confirm the phone/message, and send. SMS
+   credentials are used for that single send only and are never saved in FCAI. You can also write a custom
+   message using `{link}` and `{reference}` placeholders.
 4. **While they interview:** status moves LINK_GENERATED → STARTED → IN_PROGRESS on the Interviews list.
 5. **Review:** open the interview → *Responses & Evaluation*: read each answer, AI scores (0–100 per criterion),
    positive/missing/incorrect points and suggestions. Correct any score, add a reviewer comment. Then set Staff
@@ -45,14 +53,15 @@ job if applicable, create — copy the secure link and send it privately. FCAI �
 *Sync status* per row. FCAI → **Logs**: plugin/API errors. Full install steps: `docs/DEPLOYMENT.md`.
 
 ## Desktop app guide
-Install `FCAI-Setup.exe`, launch **FCAI – First Class AI**. The app opens its **Settings** screen, where you can customise:
-the central server URL (default `https://firstclassemployment.com`; use `http://localhost:3000` for local testing),
-**Test connection**, whether FCAI **opens directly on startup** or the Settings screen opens first, whether to
-**check for desktop updates** on startup (active only if IT configured an update feed), and diagnostics
-(open the log folder, or **reset settings** to defaults). **Save settings** keeps you on the screen;
-**Save & open FCAI** saves and connects. Settings persist on that computer only (staff data stays on the server).
-Inside FCAI, press **Ctrl + ,** or use the **FCAI → Settings** app menu to return to these settings at any time
-(the menu also provides Reload, zoom, and standard Edit commands). Sign in with your staff account — everything
+Install `FCAI-Setup.exe`, launch **FCAI – First Class AI**. The app opens its **Settings & Customiser** screen, where you can customise:
+- **Connection:** central server URL (default `https://firstclassemployment.com`; use `http://localhost:3000` for local testing) with **Test connection**; whether FCAI **opens directly on startup** or Settings opens first; whether to **check for desktop updates** on startup (active only if IT configured an update feed); and the **menu-bar toggle** (toggle bar — hide/show the app menu, also in View → Menu Bar).
+- **Appearance:** **upload your company logo** (PNG/JPG/SVG/WebP, max 5 MB — applied to the Settings header and the app window/taskbar icon on that computer) or remove it to restore the default FCAI logo; **accent colour** picker + preset swatches (First Class gold `#c9a227` by default) applied to the Settings branding/buttons on that computer.
+- **↻ Refresh** saves your current customisations and reloads the screen; **Save settings** keeps you on the screen; **Save & open FCAI** saves and connects.
+- **Diagnostics:** open the log folder, or **reset settings** to defaults (URL, gold colour, default logo, menu bar on).
+
+Settings persist on that computer only (staff data stays on the server; the web system keeps its own First Class branding).
+Inside FCAI, press **Ctrl + ,** or use the **FCAI → Settings** app menu to return here at any time
+(the menu also provides Reload/Refresh, zoom, and standard Edit commands). Sign in with your staff account — everything
 else works exactly as in the browser.
 
 ## Troubleshooting

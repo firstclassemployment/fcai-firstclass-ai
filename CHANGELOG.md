@@ -1,5 +1,9 @@
 # FCAI Changelog
 
+## Unreleased — Invitations (email/WhatsApp/SMS) + desktop appearance customiser
+- **Invite applicant** (interview screen + list): generates a fresh secure link per send. Email via SMTP (nodemailer; graceful manual-copy fallback when SMTP unconfigured), WhatsApp via `wa.me` deep link (no API/key), SMS dialog supporting **Dialog eSMS** (API username/password → login token → `/api/v2/sms`) and **e-SMS.lk v3** (Bearer token + sender ID). Credentials are never stored/logged; audit records channel + masked phone only.
+- **Desktop customiser:** upload/remove company logo (persisted per computer, also applied as window icon), accent-colour picker + presets, styled toggle switches (direct-open, update check, menu-bar toggle bar), ↻ Refresh (saves then reloads), preserved diagnostics/reset.
+
 ## Unreleased — Desktop customised settings
 - Electron desktop Settings screen: customisable central server URL (persisted), startup behaviour (show Settings vs open FCAI directly), update-check toggle, open-log-folder diagnostics, and reset-to-defaults. Settings persist per computer in `fcai-config.json` and are honoured by the main process (direct-open on launch, update check only when enabled + a publish URL is configured).
 - App menu added (previously none): FCAI → Open FCAI / Settings… (Ctrl+,) / Reload / Developer Tools / Quit, plus Edit and View (zoom) menus so web content editing/zoom behaves normally.

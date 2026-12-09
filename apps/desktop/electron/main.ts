@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell, Menu } from "electron";
+import { app, BrowserWindow, ipcMain, shell, Menu, dialog, nativeImage } from "electron";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -23,8 +23,21 @@ interface FcaiSettings {
   openDirectly: boolean;
   /** Only honoured when an update feed (build.publish.url) is configured in the build. */
   checkUpdates: boolean;
+  /** Accent colour for the desktop Settings branding (hex, e.g. First Class gold #c9a227). */
+  accentColor: string;
+  /** Custom logo file name inside userData ("" = default FCAI/FCE logo). */
+  logoPath: string;
+  /** Menu-bar visibility toggle (default shown). */
+  showMenuBar: boolean;
 }
-const DEFAULT_SETTINGS: FcaiSettings = { serverUrl: DEFAULT_URL, openDirectly: false, checkUpdates: false };
+const DEFAULT_SETTINGS: FcaiSettings = {
+  serverUrl: DEFAULT_URL,
+  openDirectly: false,
+  checkUpdates: false,
+  accentColor: "#c9a227",
+  logoPath: "",
+  showMenuBar: true,
+};
 
 let mainWindow: BrowserWindow | null = null;
 let settings: FcaiSettings = { ...DEFAULT_SETTINGS };
@@ -50,6 +63,9 @@ function loadSettings(): FcaiSettings {
     merged.serverUrl = merged.serverUrl.replace(/\/$/, "");
     merged.openDirectly = merged.openDirectly === true;
     merged.checkUpdates = merged.checkUpdates === true;
+    if (typeof merged.accentColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(merged.accentColor)) merged.accentColor = DEFAULT_SETTINGS.accentColor;
+    if (typeof merged.logoPath !== "string" || /[/\\]/.test(merged.logoPath)) merged.logoPath = "";
+    merged.showMenuBar = merged.showMenuBar !== false;
     return merged;
   } catch { /* no config yet */ }
   return { ...DEFAULT_SETTINGS };
@@ -61,10 +77,37 @@ function persistSettings(next: FcaiSettings) {
   fs.writeFileSync(configPath(), JSON.stringify(settings, null, 2));
 }
 function resetSettings(): FcaiSettings {
+  try { if (settings.logoPath) fs.rmSync(path.join(app.getPath("userData"), settings.logoPath), { force: true }); } catch { /* ignore */ }
   try { fs.rmSync(configPath(), { force: true }); } catch { /* ignore */ }
   settings = { ...DEFAULT_SETTINGS };
   centralUrl = settings.serverUrl;
   return settings;
+}
+
+function logoFullPath(): string | null {
+  if (!settings.logoPath) return null;
+  const p = path.join(app.getPath("userData"), settings.logoPath);
+  return fs.existsSync(p) ? p : null;
+}
+function logoDataUrl(): string | null {
+  const p = logoFullPath();
+  if (!p) return null;
+  try {
+    const ext = path.extname(p).toLowerCase();
+    const mime = ext === ".svg" ? "image/svg+xml" : ext === ".jpg" || ext === ".jpeg" ? "image/jpeg" : ext === ".webp" ? "image/webp" : "image/png";
+    return `data:${mime};base64,${fs.readFileSync(p).toString("base64")}`;
+  } catch { return null; }
+}
+function applyWindowIcon() {
+  if (!mainWindow) return;
+  try {
+    const p = logoFullPath();
+    if (p) {
+      const img = nativeImage.createFromPath(p);
+      if (!img.isEmpty()) { mainWindow.setIcon(img.resize({ width: 256, height: 256 })); return; }
+    }
+    mainWindow.setIcon(nativeImage.createFromPath(path.join(__dirname, "../build/icon.png")));
+  } catch { /* keep existing icon */ }
 }
 
 function originOf(u: string): string {
@@ -103,6 +146,19 @@ function buildMenu() {
         { label: "Zoom In", accelerator: "CommandOrControl+Plus", role: "zoomIn" },
         { label: "Zoom Out", accelerator: "CommandOrControl+-", role: "zoomOut" },
         { label: "Actual Size", accelerator: "CommandOrControl+0", role: "resetZoom" },
+        { type: "separator" },
+        {
+          label: "Menu Bar",
+          type: "checkbox",
+          checked: settings.showMenuBar,
+          click: (item) => {
+            settings = { ...settings, showMenuBar: item.checked };
+            persistSettings(settings);
+            mainWindow?.setMenuBarVisibility(item.checked);
+            log(`Menu bar ${item.checked ? "shown" : "hidden"} (View menu).`);
+          },
+        },
+        { label: "Refresh", accelerator: "CommandOrControl+R", role: "reload" },
       ],
     },
   ];
@@ -141,6 +197,8 @@ function createWindow() {
   mainWindow.webContents.on("did-fail-load", (_e, code, desc, url) => {
     log(`Failed to load ${url} (${code} ${desc})`);
   });
+  mainWindow.setMenuBarVisibility(settings.showMenuBar);
+  applyWindowIcon();
 
   if (settings.openDirectly) {
     log("Startup behaviour: opening FCAI directly (Settings skipped).");
@@ -210,7 +268,7 @@ app.whenReady().then(() => {
 
 app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
 
-ipcMain.handle("fcai:get-config", () => ({ ...settings, logPath: logFile() }));
+ipcMain.handle("fcai:get-config", () => ({ ...settings, logPath: logFile(), logoDataUrl: logoDataUrl() }));
 ipcMain.handle("fcai:log-path", () => logFile());
 ipcMain.handle("fcai:save-config", (_event, input: any) => {
   // Accept either a full settings object (current UI) or a bare URL string (back-compat).
@@ -220,22 +278,73 @@ ipcMain.handle("fcai:save-config", (_event, input: any) => {
         serverUrl: String(input?.serverUrl || settings.serverUrl),
         openDirectly: input?.openDirectly === true,
         checkUpdates: input?.checkUpdates === true,
+        accentColor: typeof input?.accentColor === "string" && /^#[0-9a-fA-F]{6}$/.test(input.accentColor) ? input.accentColor : settings.accentColor,
+        logoPath: settings.logoPath,
+        showMenuBar: input?.showMenuBar !== false,
       };
   const cleaned = next.serverUrl.trim().replace(/\/$/, "");
   if (!/^https?:\/\//i.test(cleaned)) return { ok: false, error: "Enter a valid http(s) URL, e.g. https://firstclassemployment.com" };
   try {
     persistSettings({ ...next, serverUrl: cleaned });
-    log(`Settings saved: serverUrl=${centralUrl} openDirectly=${settings.openDirectly} checkUpdates=${settings.checkUpdates}`);
-    return { ok: true, ...settings };
+    mainWindow?.setMenuBarVisibility(settings.showMenuBar);
+    buildMenu(); // refresh Menu Bar checkbox state
+    log(`Settings saved: serverUrl=${centralUrl} openDirectly=${settings.openDirectly} checkUpdates=${settings.checkUpdates} accent=${settings.accentColor} menuBar=${settings.showMenuBar}`);
+    return { ok: true, ...settings, logoDataUrl: logoDataUrl() };
   } catch (e) {
     return { ok: false, error: String(e) };
   }
 });
+ipcMain.handle("fcai:choose-logo", async () => {
+  const parent = mainWindow ?? undefined;
+  const result = await dialog.showOpenDialog(parent as any, {
+    title: "Choose FCAI logo",
+    properties: ["openFile"],
+    filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "svg", "webp"] }],
+  });
+  if (result.canceled || !result.filePaths[0]) return { ok: false, canceled: true };
+  const src = result.filePaths[0];
+  try {
+    const stat = fs.statSync(src);
+    if (stat.size > 5 * 1024 * 1024) return { ok: false, error: "Logo file is larger than 5 MB — please choose a smaller image." };
+    const ext = path.extname(src).toLowerCase().replace(".", "");
+    if (!["png", "jpg", "jpeg", "svg", "webp"].includes(ext)) return { ok: false, error: "Please choose a PNG, JPG, SVG or WebP image." };
+    const destName = `custom-logo.${ext === "jpeg" ? "jpg" : ext}`;
+    const dest = path.join(app.getPath("userData"), destName);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(src, dest);
+    persistSettings({ ...settings, logoPath: destName });
+    applyWindowIcon();
+    log(`Custom logo saved: ${destName} (${stat.size} bytes) and applied as window icon.`);
+    return { ok: true, logoPath: destName, logoDataUrl: logoDataUrl() };
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
+});
+ipcMain.handle("fcai:clear-logo", () => {
+  try {
+    const p = logoFullPath();
+    if (p) fs.rmSync(p, { force: true });
+    persistSettings({ ...settings, logoPath: "" });
+    applyWindowIcon();
+    log("Custom logo removed — default FCAI logo restored.");
+    return { ok: true, logoDataUrl: null };
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
+});
+ipcMain.handle("fcai:refresh-app", () => {
+  log("Refresh requested from Settings.");
+  mainWindow?.webContents.reload();
+  return { ok: true };
+});
 ipcMain.handle("fcai:reset-config", () => {
   const restored = resetSettings();
+  mainWindow?.setMenuBarVisibility(restored.showMenuBar);
+  applyWindowIcon();
+  buildMenu();
   log("Settings reset to defaults.");
   showConnectionScreen();
-  return { ok: true, ...restored, logPath: logFile() };
+  return { ok: true, ...restored, logPath: logFile(), logoDataUrl: null };
 });
 ipcMain.handle("fcai:open-log-folder", async () => {
   const folder = path.dirname(logFile());

@@ -1,15 +1,18 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 /**
- * Minimal, safe bridge for the desktop Settings screen.
- * Exposes settings read/save/reset, server check, log-folder open and
- * navigation helpers only — no Node, filesystem or shell access.
+ * Minimal, safe bridge for the desktop Settings/customiser screen.
+ * Exposes settings read/save/reset, logo choose/clear, server check,
+ * log-folder open, refresh and navigation helpers only.
  */
 contextBridge.exposeInMainWorld("fcaiDesktop", {
   getConfig: () => ipcRenderer.invoke("fcai:get-config"),
-  saveConfig: (settings: { serverUrl: string; openDirectly: boolean; checkUpdates: boolean }) =>
+  saveConfig: (settings: { serverUrl: string; openDirectly: boolean; checkUpdates: boolean; accentColor?: string; showMenuBar?: boolean }) =>
     ipcRenderer.invoke("fcai:save-config", settings),
   resetConfig: () => ipcRenderer.invoke("fcai:reset-config"),
+  chooseLogo: () => ipcRenderer.invoke("fcai:choose-logo"),
+  clearLogo: () => ipcRenderer.invoke("fcai:clear-logo"),
+  refreshApp: () => ipcRenderer.invoke("fcai:refresh-app"),
   openLogFolder: () => ipcRenderer.invoke("fcai:open-log-folder"),
   openApp: () => ipcRenderer.invoke("fcai:open-app"),
   showSettings: () => ipcRenderer.invoke("fcai:show-settings"),

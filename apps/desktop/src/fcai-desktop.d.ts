@@ -2,15 +2,23 @@ export interface FcaiDesktopSettings {
   serverUrl: string;
   openDirectly: boolean;
   checkUpdates: boolean;
+  accentColor: string;
+  logoPath: string;
+  showMenuBar: boolean;
   logPath?: string;
+  logoDataUrl?: string | null;
   ok?: boolean;
   error?: string;
+  canceled?: boolean;
 }
 
 export interface FcaiDesktopBridge {
   getConfig: () => Promise<FcaiDesktopSettings>;
-  saveConfig: (settings: { serverUrl: string; openDirectly: boolean; checkUpdates: boolean }) => Promise<FcaiDesktopSettings>;
+  saveConfig: (settings: { serverUrl: string; openDirectly: boolean; checkUpdates: boolean; accentColor?: string; showMenuBar?: boolean }) => Promise<FcaiDesktopSettings>;
   resetConfig: () => Promise<FcaiDesktopSettings>;
+  chooseLogo: () => Promise<{ ok: boolean; canceled?: boolean; error?: string; logoPath?: string; logoDataUrl?: string | null }>;
+  clearLogo: () => Promise<{ ok: boolean; error?: string; logoDataUrl?: string | null }>;
+  refreshApp: () => Promise<{ ok: boolean }>;
   openLogFolder: () => Promise<{ ok: boolean; error?: string; folder?: string }>;
   openApp: () => Promise<{ ok: boolean }>;
   showSettings: () => Promise<{ ok: boolean }>;
