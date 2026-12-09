@@ -69,7 +69,8 @@ export default function App() {
     try {
       const r = await bridge?.checkServer(url.trim());
       if (r?.ok) setMsg(`Connected ✓ — FCAI AI provider: ${r.provider || "unknown"} (HTTP ${r.status}).`);
-      else setErr(`Could not reach the server (${r?.error || `HTTP ${r?.status || "?"}`}). Make sure the central FCAI web app is running at this URL and try again.`);
+      else if (r?.status === 404) setErr(`Server reached, but FCAI is not deployed at this URL (404 on /api/ai/health). The domain may still point to your existing website. For local testing use http://localhost:3000 (with the FCAI server running on this PC). For production, deploy FCAI to firstclassemployment.com first, then test again.`);
+      else setErr(`Could not reach the server (${r?.error || `HTTP ${r?.status || "?"}`}). Make sure the central FCAI web app is running at this URL and try again. Local testing: http://localhost:3000.`);
     } catch (e: any) { setErr(String(e?.message || e)); }
     setChecking(false);
   }
