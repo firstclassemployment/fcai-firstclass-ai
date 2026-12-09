@@ -14,7 +14,23 @@ verify `GET /api/ai/health` returns HTTP 200.
 - `apps/web/desktop-updates/` — empty dir served at `/api/desktop-updates/*` (desktop auto-update feed;
   drop `latest.yml` + `FCAI-Setup.exe` + `.blockmap` here when publishing desktop updates)
 
-## Deploy (manual equivalent of the script)
+## Option A — Hostinger Business Web Hosting (Node.js + MySQL, assigned port)
+The project has been adapted for this target; no Docker/Postgres needed:
+```bash
+# In the extracted app folder (apps/web), with hPanel MySQL credentials in apps/web/.env:
+# DATABASE_URL="mysql://USER:PASSWORD@localhost:3306/DATABASE"
+npm install --no-audit
+npx prisma generate --schema=prisma/schema.mysql.prisma
+npx prisma db push --schema=prisma/schema.mysql.prisma
+npm run db:seed        # first deploy only (uses SEED_ADMIN_PASSWORD from .env)
+npx next build         # NOTE: use `next build` directly here — `npm run build` would regenerate the SQLite client
+# Start command (Hostinger Node panel): npm start   (package.json start = `next start`, respects the panel-assigned PORT)
+```
+`prisma/schema.mysql.prisma` is the MySQL variant (long text fields are `@db.Text`); the default
+`prisma/schema.prisma` remains for local SQLite / VPS PostgreSQL. HTTPS is provided by Hostinger for the
+fcai subdomain; verify `GET /api/ai/health` returns 200 after deploy.
+
+## Deploy (manual equivalent of the script) — VPS/Docker path
 ```bash
 # Node >= 20 (or Docker). Example with Docker Compose from the repo root:
 cp .env.example apps/web/.env   # then EDIT secrets (see below)

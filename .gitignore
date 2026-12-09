@@ -18,6 +18,9 @@ apps/web/.env
 apps/web/uploads/
 apps/web/prisma/dev.db
 
+# downloaded tooling binaries (e.g. cloudflared)
+tools/
+
 # desktop update feed artifacts are built locally and copied to the server (not committed)
 apps/web/desktop-updates/*
 !apps/web/desktop-updates/.gitkeep

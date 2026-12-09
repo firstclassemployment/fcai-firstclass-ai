@@ -1,0 +1,411 @@
+// FCAI Prisma schema — HOSTINGER BUSINESS WEB HOSTING (MySQL) variant.
+// Use this file when deploying to Hostinger Business Web Hosting:
+//   npx prisma generate --schema=prisma/schema.mysql.prisma
+//   npx prisma db push   --schema=prisma/schema.mysql.prisma
+//   DATABASE_URL="mysql://USER:PASSWORD@HOST:3306/DATABASE"   (from hPanel > Databases > MySQL)
+// Long text fields are annotated @db.Text (MySQL VARCHAR limits). IDs/uniques stay VARCHAR(191).
+// The default prisma/schema.prisma (SQLite/Postgres) remains for local dev and VPS/Docker deployments.
+// FCAI database schema. Dev default: SQLite (file:./dev.db).
+// Production: change provider to "postgresql" and set DATABASE_URL (see docker-compose.yml).
+// String fields are used instead of enums so the same schema works on SQLite + Postgres.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model Role {
+  id          String   @id @default(cuid())
+  name        String   @unique // SUPER_ADMIN, ADMIN, RECRUITMENT_MANAGER, ...
+  description String? @db.Text
+  users       User[]
+  permissions RolePermission[]
+  createdAt   DateTime @default(now())
+}
+
+model Permission {
+  id          String @id @default(cuid())
+  code        String @unique // e.g. employers:manage
+  description String? @db.Text
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+  @@id([roleId, permissionId])
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  fullName     String
+  roleId       String
+  role         Role      @relation(fields: [roleId], references: [id])
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  assignedInterviews Interview[] @relation("AssignedStaff")
+  createdInterviews  Interview[] @relation("CreatedBy")
+  auditLogs    AuditLog[]
+  notifications Notification[]
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model Country {
+  id                  String   @id @default(cuid())
+  name                String
+  code                String   @unique // GR, RO, DE, FR, CY...
+  nationality         String?
+  officialLanguage    String?
+  additionalLanguages String?
+  embassyName         String?
+  embassyLocation     String?
+  visaCategories String? @db.Text
+  interviewLanguage   String   @default("English")
+  instructions String? @db.Text
+  requiredDocuments String? @db.Text
+  procedures String? @db.Text
+  isActive            Boolean  @default(true)
+  employers           Employer[]
+  applicants          Applicant[]
+  jobs                Job[]
+  visas               VisaCategory[]
+  questions           Question[]
+  interviews          Interview[]
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model Employer {
+  id                   String   @id @default(cuid())
+  companyName          String
+  countryId            String?
+  country              Country? @relation(fields: [countryId], references: [id])
+  countryName          String?  // denormalised display fallback
+  address String? @db.Text
+  contactPerson        String?
+  email                String?
+  telephone            String?
+  website              String?
+  industry             String?
+  description String? @db.Text
+  interviewRequirements String? @db.Text
+  interviewInstructions String? @db.Text
+  status               String   @default("ACTIVE")
+  notes String? @db.Text
+  jobs                 Job[]
+  applicants           Applicant[]
+  interviews           Interview[]
+  questions            Question[]
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+model Occupation {
+  id          String     @id @default(cuid())
+  name        String     @unique
+  category    String?
+  description String? @db.Text
+  jobs        Job[]
+  questions   Question[]
+  createdAt   DateTime   @default(now())
+}
+
+model VisaCategory {
+  id                   String   @id @default(cuid())
+  countryId            String?
+  country              Country? @relation(fields: [countryId], references: [id])
+  name                 String
+  type                 String   // EMPLOYMENT, WORK_PERMIT, LONG_STAY, STUDENT, INTERNSHIP, OTHER
+  eligibility String? @db.Text
+  requiredDocuments String? @db.Text
+  interviewRequirements String? @db.Text
+  commonQuestions String? @db.Text
+  topics String? @db.Text
+  instructions String? @db.Text
+  isActive             Boolean  @default(true)
+  interviews           Interview[]
+  questions            Question[]
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+model Job {
+  id                  String     @id @default(cuid())
+  employerId          String?
+  employer            Employer?  @relation(fields: [employerId], references: [id])
+  countryId           String?
+  country             Country?   @relation(fields: [countryId], references: [id])
+  occupationId        String?
+  occupation          Occupation? @relation(fields: [occupationId], references: [id])
+  title               String
+  occupationCategory  String?
+  description String? @db.Text
+  responsibilities String? @db.Text
+  requiredExperience String? @db.Text
+  requiredQualifications String? @db.Text
+  requiredSkills String? @db.Text
+  salary              String?
+  contractDuration    String?
+  employmentConditions String? @db.Text
+  workLocation        String?
+  interviewType       String     @default("EMBASSY_MOCK")
+  interviewLanguage   String     @default("English")
+  status              String     @default("OPEN")
+  applicants          Applicant[]
+  interviews          Interview[]
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+}
+
+model Applicant {
+  id                  String   @id @default(cuid())
+  applicantCode       String   @unique // e.g. APP-000001
+  fullName            String
+  dateOfBirth         String?
+  gender              String?
+  nationality         String?
+  telephone           String?
+  email               String?
+  address String? @db.Text
+  passportNumber      String?  // RESTRICTED - masked unless permission applicants:passport
+  passportIssueDate   String?
+  passportExpiryDate  String?
+  passportCountry     String?
+  applyingPosition    String?
+  employerId          String?
+  employer            Employer? @relation(fields: [employerId], references: [id])
+  countryId           String?
+  country             Country?  @relation(fields: [countryId], references: [id])
+  jobId               String?
+  job                 Job?      @relation(fields: [jobId], references: [id])
+  workExperience String? @db.Text
+  previousEmployment String? @db.Text
+  currentEmployment String? @db.Text
+  skills String? @db.Text
+  qualifications String? @db.Text
+  status              String   @default("ACTIVE")
+  documents           ApplicantDocument[]
+  interviews          Interview[]
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model ApplicantDocument {
+  id          String    @id @default(cuid())
+  applicantId String
+  applicant   Applicant @relation(fields: [applicantId], references: [id], onDelete: Cascade)
+  type        String    // CV, PASSPORT_BIO, EDUCATION, PROFESSIONAL_CERT, EXPERIENCE_LETTER, OTHER
+  fileName    String
+  filePath    String    // private storage path, never public URL
+  mimeType    String?
+  sizeBytes   Int?
+  createdAt   DateTime  @default(now())
+}
+
+model Interview {
+  id              String       @id @default(cuid())
+  reference       String       @unique // FCEI-DDMMYYYY-000125
+  applicantId     String
+  applicant       Applicant    @relation(fields: [applicantId], references: [id])
+  employerId      String?
+  employer        Employer?    @relation(fields: [employerId], references: [id])
+  countryId       String?
+  country         Country?     @relation(fields: [countryId], references: [id])
+  jobId           String?
+  job             Job?         @relation(fields: [jobId], references: [id])
+  occupationName  String?
+  visaCategoryId  String?
+  visaCategory    VisaCategory? @relation(fields: [visaCategoryId], references: [id])
+  language        String       @default("English")
+  type            String       @default("EMBASSY_MOCK") // EMBASSY_MOCK, EMPLOYER, TECHNICAL, COMMUNICATION, PRACTICE
+  mode            String       @default("ASSESSMENT") // ASSESSMENT | PRACTICE
+  scheduledAt     DateTime?
+  status          String       @default("PENDING") // DRAFT,PENDING,INVITATION_SENT,LINK_GENERATED,NOT_STARTED,STARTED,IN_PROGRESS,COMPLETED,EXPIRED,CANCELLED,REVIEWED
+  tokenHash       String?      @unique
+  tokenExpiresAt  DateTime?
+  assignedStaffId String?
+  assignedStaff   User?        @relation("AssignedStaff", fields: [assignedStaffId], references: [id])
+  createdById     String?
+  createdBy       User?        @relation("CreatedBy", fields: [createdById], references: [id])
+  startedAt       DateTime?
+  completedAt     DateTime?
+  durationSec     Int?
+  result          String?      // PASS_RECOMMENDED,borderline etc - advisory only
+  overallScore    Float?
+  strengths String? @db.Text
+  improvements String? @db.Text
+  staffRemarks String? @db.Text
+  questions       InterviewQuestion[]
+  responses       InterviewResponse[]
+  evaluations     InterviewEvaluation[]
+  recordings      InterviewRecording[]
+  report          InterviewReport?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  @@index([status])
+  @@index([reference])
+}
+
+model Question {
+  id                 String      @id @default(cuid())
+  text String @db.Text
+  category           String?     // INTRODUCTION, EMBASSY, TECHNICAL, EMPLOYER, COMMUNICATION, VISA...
+  countryId          String?
+  country            Country?    @relation(fields: [countryId], references: [id])
+  employerId         String?
+  employer           Employer?   @relation(fields: [employerId], references: [id])
+  occupationId       String?
+  occupation         Occupation? @relation(fields: [occupationId], references: [id])
+  visaCategoryId     String?
+  visaCategory       VisaCategory? @relation(fields: [visaCategoryId], references: [id])
+  interviewType      String?
+  language           String      @default("English")
+  difficulty         String      @default("MEDIUM") // EASY MEDIUM HARD
+  expectedAnswer String? @db.Text
+  alternativeAnswers String? @db.Text
+  evaluationCriteria String? @db.Text
+  maxScore           Int         @default(10)
+  followUpQuestions String? @db.Text
+  source             String      @default("MANUAL") // MANUAL | AI_GENERATED
+  isApproved         Boolean     @default(true)
+  isActive           Boolean     @default(true)
+  approvedAnswers    ApprovedAnswer[]
+  instances          InterviewQuestion[]
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+}
+
+model ApprovedAnswer {
+  id                String   @id @default(cuid())
+  questionId        String
+  question          Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  mainAnswer String @db.Text
+  alternativeAnswers String? @db.Text
+  keyPoints         String?  // JSON array of points Sarah/evaluator checks semantically
+  requiredInfo String? @db.Text
+  incorrectInfo String? @db.Text
+  criteria String? @db.Text
+  referenceDocs String? @db.Text
+  version           Int      @default(1)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+model InterviewQuestion {
+  id          String    @id @default(cuid())
+  interviewId String
+  interview   Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  questionId  String?
+  question    Question? @relation(fields: [questionId], references: [id])
+  order       Int
+  text String @db.Text
+  category    String?
+}
+
+model InterviewResponse {
+  id            String    @id @default(cuid())
+  interviewId   String
+  interview     Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  questionId    String?
+  order         Int
+  questionText String @db.Text
+  answerText String @db.Text
+  evaluation    InterviewEvaluation?
+  createdAt     DateTime  @default(now())
+}
+
+model InterviewEvaluation {
+  id                    String            @id @default(cuid())
+  interviewId           String
+  interview             Interview         @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  responseId            String?           @unique
+  response              InterviewResponse? @relation(fields: [responseId], references: [id], onDelete: Cascade)
+  relevance             Float?
+  accuracy              Float?
+  completeness          Float?
+  professionalKnowledge Float?
+  communication         Float?
+  consistency           Float?
+  score                 Float? // 0-100 weighted
+  expectedPoints String? @db.Text
+  positiveObservations String? @db.Text
+  missingInfo String? @db.Text
+  incorrectInfo String? @db.Text
+  explanation String? @db.Text
+  suggestion String? @db.Text
+  engine                String? // ollama:<model> | anthropic:<model> | mock-heuristic
+  humanReviewStatus     String  @default("PENDING") // PENDING APPROVED CORRECTED
+  reviewerId            String?
+  reviewerComment       String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+model InterviewRecording {
+  id            String    @id @default(cuid())
+  interviewId   String
+  interview     Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  type          String    @default("VIDEO") // VIDEO | AUDIO
+  filePath      String    // private path
+  durationSec   Int?
+  sizeBytes     Int?
+  consentGiven  Boolean   @default(false)
+  createdAt     DateTime  @default(now())
+}
+
+model InterviewReport {
+  id        String    @id @default(cuid())
+  interviewId String  @unique
+  interview Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  summary String? @db.Text
+  strengths String? @db.Text
+  improvements String? @db.Text
+  generatedAt DateTime @default(now())
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  message String @db.Text
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  action    String
+  entity    String?
+  entityId  String?
+  details String? @db.Text
+  ipAddress String?
+  createdAt DateTime @default(now())
+}
+
+model ApiConfiguration {
+  id        String   @id @default(cuid())
+  provider  String   // WORDPRESS | SMTP | STORAGE | AI
+  name      String
+  configJson String @db.Text
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model SystemSetting {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value String @db.Text
+  updatedAt DateTime @updatedAt
+}
