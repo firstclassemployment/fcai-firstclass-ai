@@ -17,8 +17,9 @@ LIGHT = (255, 214, 74)  # bright gold (left/top highlights)
 for y in range(h):
     for x in range(w):
         r, g, b = px[x, y]
-        if r > 235 and g > 235 and b > 235:
-            px[x, y] = (0, 0, 0)  # white/grey background -> black
+        # Neutral grey/white background (low saturation) -> pure black, as in the attached artwork.
+        if max(r, g, b) - min(r, g, b) < 28:
+            px[x, y] = (0, 0, 0)
             continue
         lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
         t = max(0.0, min(1.0, (lum - 0.04) / 0.82))
