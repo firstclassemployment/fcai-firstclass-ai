@@ -35,6 +35,11 @@ function ApplicantInterviewPage() {
   const [micOn, setMicOn] = useState(false);
   const [micLevel, setMicLevel] = useState(0);
   const [consent, setConsent] = useState(false);
+  // Self-view picture-in-picture: draggable anywhere on screen + optional fullscreen
+  const pipRef = useRef<HTMLDivElement>(null);
+  const [pipPos, setPipPos] = useState<{ x: number; y: number } | null>(null);
+  const [pipFs, setPipFs] = useState(false);
+  const pipDragRef = useRef<{ dx: number; dy: number } | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const rafRef = useRef<number | undefined>(undefined);
 
@@ -366,6 +371,52 @@ function ApplicantInterviewPage() {
     }
   }, [phase, checkDevices]);
 
+  // Self-view PiP: initial position (bottom-right, above the sticky action bar),
+  // keep it on-screen on resize, and track native fullscreen enter/exit.
+  useEffect(() => {
+    if (phase !== "interview" || pipPos || pipFs) return;
+    const el = pipRef.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    setPipPos({
+      x: Math.max(8, window.innerWidth - r.width - 12),
+      y: Math.max(8, window.innerHeight - r.height - 96),
+    });
+  }, [phase, pipPos, pipFs]);
+
+  useEffect(() => {
+    const onResize = () => {
+      setPipPos(prev => {
+        if (!prev) return prev;
+        const w = pipRef.current?.offsetWidth || 112;
+        const h = pipRef.current?.offsetHeight || 63;
+        return { x: Math.min(Math.max(4, prev.x), Math.max(4, window.innerWidth - w - 4)), y: Math.min(Math.max(4, prev.y), Math.max(4, window.innerHeight - h - 4)) };
+      });
+    };
+    const onFsChange = () => { if (!document.fullscreenElement) setPipFs(false); };
+    window.addEventListener("resize", onResize);
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => { window.removeEventListener("resize", onResize); document.removeEventListener("fullscreenchange", onFsChange); };
+  }, []);
+
+  async function togglePipFullscreen() {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen().catch(() => null);
+        setPipFs(false);
+      } else if (pipRef.current?.requestFullscreen) {
+        await pipRef.current.requestFullscreen().catch(() => setPipFs(true)); // fallback below if rejected
+        setPipFs(true);
+      } else {
+        setPipFs(true); // e.g. iPhone Safari: pseudo-fullscreen (fixed inset-0)
+      }
+    } catch { setPipFs(true); }
+  }
+  function exitPipFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => null);
+    setPipFs(false);
+  }
+
   useEffect(() => () => {
     stopSpeaking(); stopListening();
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -633,9 +684,68 @@ function ApplicantInterviewPage() {
                 </div>
                 <span className="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-3 py-1 text-xs font-semibold">Q {(currentQ?.order || answered + 1)} of {total}</span>
               </div>
-              <div className="absolute bottom-3 right-3 aspect-video w-24 sm:right-4 sm:w-36">
-                <video ref={videoRef} autoPlay muted playsInline className="h-full w-full rounded-lg border-2 border-white/40 object-cover shadow-lg" />
+              <div
+                ref={pipRef}
+                style={!pipFs && pipPos ? { left: pipPos.x, top: pipPos.y } : undefined}
+                className={pipFs
+                  ? "fixed inset-0 z-50 h-full w-full bg-black"
+                  : pipPos
+                    ? "fixed z-40 w-28 cursor-grab touch-none active:cursor-grabbing sm:w-36"
+                    : "absolute bottom-3 right-3 w-24 sm:w-36"}
+                onPointerDown={(e) => {
+                  if (pipFs) return;
+                  if ((e.target as HTMLElement).closest("button")) return;
+                  const el = pipRef.current;
+                  const rect = el?.getBoundingClientRect();
+                  const ox = pipPos?.x ?? rect?.left ?? 0;
+                  const oy = pipPos?.y ?? rect?.top ?? 0;
+                  pipDragRef.current = { dx: e.clientX - ox, dy: e.clientY - oy };
+                  try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* synthetic events */ }
+                }}
+                onPointerMove={(e) => {
+                  const d = pipDragRef.current;
+                  if (!d || pipFs) return;
+                  const w = pipRef.current?.offsetWidth || 112;
+                  const h = pipRef.current?.offsetHeight || 63;
+                  setPipPos({
+                    x: Math.min(Math.max(4, e.clientX - d.dx), Math.max(4, window.innerWidth - w - 4)),
+                    y: Math.min(Math.max(4, e.clientY - d.dy), Math.max(4, window.innerHeight - h - 4)),
+                  });
+                }}
+                onPointerUp={() => { pipDragRef.current = null; }}
+                onPointerCancel={() => { pipDragRef.current = null; }}
+                title={pipFs ? undefined : "Drag to move your camera view"}
+              >
+                <video ref={videoRef} autoPlay muted playsInline className={pipFs ? "h-full w-full object-cover" : "aspect-video h-full w-full rounded-lg border-2 border-white/40 object-cover shadow-lg"} />
                 {!camOn && <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/70 text-[11px] font-semibold text-white">Camera off</span>}
+                {!pipFs ? (
+                  <button
+                    type="button"
+                    aria-label="Full screen camera"
+                    title="Full screen"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => { e.stopPropagation(); void togglePipFullscreen(); }}
+                    className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-sm text-white shadow"
+                  >⛶</button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      aria-label="Exit full screen"
+                      title="Exit full screen"
+                      onClick={exitPipFullscreen}
+                      className="absolute right-3 top-3 flex h-11 w-11 items-center justify-center rounded-full bg-white/20 text-lg font-bold text-white shadow backdrop-blur"
+                    >✕</button>
+                    <button
+                      type="button"
+                      aria-label="End interview"
+                      title="End interview"
+                      onClick={(e) => { e.stopPropagation(); void endNow(); }}
+                      className="absolute bottom-6 left-1/2 flex h-16 w-16 -translate-x-1/2 items-center justify-center rounded-full bg-red-600 text-2xl font-bold text-white shadow-2xl ring-4 ring-white/30 active:bg-red-700"
+                    >✕</button>
+                    <span className="absolute bottom-24 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-black/50 px-3 py-1 text-xs font-semibold text-white">End interview</span>
+                  </>
+                )}
               </div>
             </div>
 
