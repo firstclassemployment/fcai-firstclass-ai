@@ -75,7 +75,7 @@ function NewInterviewPage() {
               <Field label="Employer (override)"><SelectInput value={form.employerId || ""} onChange={e => set("employerId", e.target.value)}><option value="">— From job/applicant —</option>{lookups.employers.map((x: any) => <option key={x.id} value={x.id}>{x.companyName}</option>)}</SelectInput></Field>
               <Field label="Country (override)"><SelectInput value={form.countryId || ""} onChange={e => set("countryId", e.target.value)}><option value="">— From job/applicant —</option>{lookups.countries.map((x: any) => <option key={x.id} value={x.id}>{x.name}</option>)}</SelectInput></Field>
               <Field label="Interview Type"><SelectInput value={form.type} onChange={e => set("type", e.target.value)}>
-                <option value="EMBASSY_MOCK">Embassy Mock Interview</option><option value="EMPLOYER">Employer Interview</option>
+                <option value="EMBASSY_MOCK">Embassy Mock Interview</option><option value="AGENCY">Agency Interview</option><option value="EMPLOYER">Employer Interview</option>
                 <option value="TECHNICAL">Occupation Technical Interview</option><option value="COMMUNICATION">General Communication</option><option value="PRACTICE">Practice Interview</option>
               </SelectInput></Field>
               <Field label="Mode"><SelectInput value={form.mode} onChange={e => set("mode", e.target.value)}>

@@ -7,7 +7,7 @@ import { PageHeader, Card, Field, TextInput, SelectInput, FormError, EmptyState,
 import InviteDialog from "@/components/InviteDialog";
 
 const STATUSES = ["", "DRAFT","PENDING","INVITATION_SENT","LINK_GENERATED","NOT_STARTED","STARTED","IN_PROGRESS","COMPLETED","EXPIRED","CANCELLED","REVIEWED"];
-const TYPES: Record<string, string> = { EMBASSY_MOCK: "Embassy Mock", EMPLOYER: "Employer", TECHNICAL: "Technical (occupation)", COMMUNICATION: "Communication", PRACTICE: "Practice" };
+const TYPES: Record<string, string> = { EMBASSY_MOCK: "Embassy Mock", AGENCY: "Agency", EMPLOYER: "Employer", TECHNICAL: "Technical (occupation)", COMMUNICATION: "Communication", PRACTICE: "Practice" };
 
 function InterviewsPage() {
   const params = useSearchParams();

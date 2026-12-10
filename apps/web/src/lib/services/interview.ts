@@ -8,7 +8,9 @@ export interface CreateInterviewInput {
   language?: string; type?: string; mode?: string; scheduledAt?: string; assignedStaffId?: string; createdById?: string;
 }
 
-/** Select occupation/country/employer-aware questions: intro -> embassy -> technical -> employer -> communication. */
+/** Select occupation/country/employer-aware questions.
+ *  Default flow: intro -> embassy -> technical -> employer -> communication.
+ *  AGENCY flow:  intro -> agency screening (opportunity/documents/terms/readiness) -> technical -> employer -> communication -> embassy purpose. */
 export async function selectQuestions(interview: {
   occupationName?: string | null; countryId?: string | null; employerId?: string | null; visaCategoryId?: string | null; type: string; jobId?: string | null;
 }, max = 12) {
@@ -18,6 +20,30 @@ export async function selectQuestions(interview: {
   const job = interview.jobId ? await prisma.job.findFirst({ where: { id: interview.jobId }, include: { occupation: true } }) : null;
   const occId = occupation?.id || job?.occupationId || null;
   const base = { isActive: true, isApproved: true };
+  if (interview.type === "AGENCY") {
+    const intro = await prisma.question.findMany({ where: { ...base, category: "INTRODUCTION" }, take: 1 });
+    const agency = await prisma.question.findMany({ where: { ...base, OR: [{ category: "AGENCY" }, { interviewType: "AGENCY" }] }, take: 4, orderBy: { createdAt: "asc" } });
+    const technical = occId
+      ? await prisma.question.findMany({ where: { ...base, occupationId: occId }, take: 2, orderBy: { createdAt: "asc" } })
+      : [];
+    const employer = await prisma.question.findMany({ where: { ...base, category: "EMPLOYER", OR: [{ employerId: interview.employerId || undefined }, { employerId: null }] }, take: 1 });
+    const communication = await prisma.question.findMany({ where: { ...base, category: "COMMUNICATION" }, take: 1 });
+    const embassy = await prisma.question.findMany({ where: { ...base, category: "EMBASSY", OR: [{ countryId: interview.countryId || undefined }, { countryId: null }] }, take: 1, orderBy: { createdAt: "asc" } });
+    const seen = new Set<string>(); const out: { id: string; text: string; category: string | null }[] = [];
+    for (const q of [...intro, ...agency, ...technical, ...employer, ...communication, ...embassy]) {
+      if (seen.has(q.id)) continue; seen.add(q.id); out.push(q);
+    }
+    // Top up: remaining AGENCY questions first, then any approved questions for this type.
+    if (out.length < 5) {
+      const extra = await prisma.question.findMany({ where: { ...base, interviewType: "AGENCY" }, take: max });
+      for (const q of extra) { if (!seen.has(q.id)) { seen.add(q.id); out.push(q); } if (out.length >= max) break; }
+    }
+    if (out.length < 5) {
+      const anyApproved = await prisma.question.findMany({ where: { ...base }, take: max, orderBy: { createdAt: "asc" } });
+      for (const q of anyApproved) { if (!seen.has(q.id)) { seen.add(q.id); out.push(q); } if (out.length >= max) break; }
+    }
+    return out.slice(0, max);
+  }
   const intro = await prisma.question.findMany({ where: { ...base, category: "INTRODUCTION" }, take: 1 });
   const embassy = await prisma.question.findMany({ where: { ...base, category: "EMBASSY", OR: [{ countryId: interview.countryId || undefined }, { countryId: null }] }, take: 3, orderBy: { createdAt: "asc" } });
   const technical = occId

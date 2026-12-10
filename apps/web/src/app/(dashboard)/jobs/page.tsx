@@ -33,7 +33,7 @@ function JobsTab() {
       { name: "occupationId", label: "Occupation", type: "select", optionsPath: "/api/occupations" },
       { name: "occupationCategory", label: "Occupation Category (free text)" },
       { name: "interviewType", label: "Interview Type", type: "select", staticOptions: [
-        { value: "EMBASSY_MOCK", label: "Embassy Mock" }, { value: "EMPLOYER", label: "Employer" }, { value: "TECHNICAL", label: "Technical" },
+        { value: "EMBASSY_MOCK", label: "Embassy Mock" }, { value: "AGENCY", label: "Agency Interview" }, { value: "EMPLOYER", label: "Employer" }, { value: "TECHNICAL", label: "Technical" },
         { value: "COMMUNICATION", label: "Communication" }, { value: "PRACTICE", label: "Practice" } ] },
       { name: "interviewLanguage", label: "Interview Language" },
       { name: "salary", label: "Salary" },

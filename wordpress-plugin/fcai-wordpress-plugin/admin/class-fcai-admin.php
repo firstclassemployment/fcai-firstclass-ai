@@ -176,6 +176,7 @@ class FCAI_WP_Admin {
                 <tr><th scope="row"><label for="fcai-type"><?php esc_html_e('Interview type', 'fcai'); ?></label></th>
                     <td><select id="fcai-type">
                         <option value="EMBASSY_MOCK"><?php esc_html_e('Embassy Mock', 'fcai'); ?></option>
+                        <option value="AGENCY"><?php esc_html_e('Agency Interview', 'fcai'); ?></option>
                         <option value="EMPLOYER"><?php esc_html_e('Employer', 'fcai'); ?></option>
                         <option value="TECHNICAL"><?php esc_html_e('Technical (occupation)', 'fcai'); ?></option>
                         <option value="COMMUNICATION"><?php esc_html_e('Communication', 'fcai'); ?></option>

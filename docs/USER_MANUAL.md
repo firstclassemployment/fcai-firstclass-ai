@@ -16,8 +16,13 @@ Your sidebar only shows modules your role may use.
    certificates, experience letters — the profile also shows a required-documents checklist for
    CV / Passport Bio / Contract / PCC / Medical / Work Permit).
 3. **New Interview:** pick applicant + job; optionally override employer/country/visa, type
-   (Embassy Mock / Employer / Technical / Communication / Practice), mode (Assessment = no coaching, scores hidden;
-   Practice = feedback shown), language, schedule, assigned staff. Copy the secure link and send it to the applicant
+   (Embassy Mock / **Agency** / Employer / Technical / Communication / Practice), mode (Assessment = no coaching, scores hidden;
+   Practice = feedback shown), language, schedule, assigned staff.
+   **Agency Interview** = recruitment-agency screening — opportunity/employer knowledge, document readiness
+   (passport, CV, certificates, PCC, medical, contract/work permit), document consistency, agreed terms
+   (salary/hours/accommodation/duration), motivation and readiness to travel — plus occupation/employer/
+   communication questions; it does not replace the embassy mock.
+   Copy the secure link and send it to the applicant
    **through a private channel only** (email/SMS/WhatsApp to the applicant — never publicly).
    Or use **✉️ Invite applicant** (interview screen or list) to send it for you — every send generates a
    **fresh secure link** (previous links stop working): **Email** via the server's SMTP settings (if SMTP isn't

@@ -218,7 +218,7 @@ model Interview {
   visaCategoryId  String?
   visaCategory    VisaCategory? @relation(fields: [visaCategoryId], references: [id])
   language        String       @default("English")
-  type            String       @default("EMBASSY_MOCK") // EMBASSY_MOCK, EMPLOYER, TECHNICAL, COMMUNICATION, PRACTICE
+  type            String       @default("EMBASSY_MOCK") // EMBASSY_MOCK, AGENCY, EMPLOYER, TECHNICAL, COMMUNICATION, PRACTICE
   mode            String       @default("ASSESSMENT") // ASSESSMENT | PRACTICE
   scheduledAt     DateTime?
   status          String       @default("PENDING") // DRAFT,PENDING,INVITATION_SENT,LINK_GENERATED,NOT_STARTED,STARTED,IN_PROGRESS,COMPLETED,EXPIRED,CANCELLED,REVIEWED
