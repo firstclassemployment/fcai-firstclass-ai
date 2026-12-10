@@ -379,7 +379,9 @@ function ApplicantInterviewPage() {
       const name = e?.name || "";
       if (name === "NotAllowedError" || name === "SecurityError") {
         setDeviceIssue("blocked");
-        setErr("Camera/microphone permission was blocked. To allow it: tap the lock/tune icon in your browser address bar → Site settings → set Camera and Microphone to Allow — then tap Retry/on the button below. You can also continue and type answers.");
+        setErr(/Android/i.test(navigator.userAgent || "")
+          ? "Camera/microphone permission was blocked. To allow it (Android): tap ⋮ (three dots) in your browser → Site settings → Camera and Microphone → Allow — then tap the retry button below. You can also continue and type answers."
+          : "Camera/microphone permission was blocked. To allow it: tap the lock/tune icon in your browser address bar → Site settings → set Camera and Microphone to Allow — then tap Retry/on the button below. You can also continue and type answers.");
       } else if (name === "NotFoundError" || name === "OverconstrainedError") {
         setDeviceIssue("notfound");
         setErr("No camera or microphone was found on this device. You can continue with typed answers.");
@@ -623,10 +625,14 @@ function ApplicantInterviewPage() {
 
   const progressPct = total ? Math.round(((answered) / total) * 100) : 0;
   const sttSupported = useMemo(() => typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition), []);
+  const isAndroid = useMemo(() => typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent || ""), []);
   const inAppBrowser = useMemo(() => {
     if (typeof navigator === "undefined") return false;
     const ua = navigator.userAgent || "";
-    return /FBAN|FBAV|Instagram|Twitter|Line\/|WhatsApp|MicroMessenger/i.test(ua)
+    // In-app browsers / WebViews that block camera, mic or Sarah's voice:
+    // Facebook, Instagram, WhatsApp, X/Twitter, LINE, WeChat, DuckDuckGo, UC,
+    // and generic Android WebViews ("; wv)").
+    return /FBAN|FBAV|Instagram|Twitter|Line\/|WhatsApp|MicroMessenger|DuckDuckGo|UCBrowser|; wv\)|WebView/i.test(ua)
       || (/iPhone|iPad|iPod/i.test(ua) && !/Safari\//i.test(ua));
   }, []);
   // Voice-only mode hides the typed answer box — except on browsers that cannot hear
@@ -652,6 +658,13 @@ function ApplicantInterviewPage() {
         {inAppBrowser && (phase === "verify" || phase === "prepare") && (
           <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             <strong>Please open this link in your phone browser.</strong> You opened it inside another app (e.g. WhatsApp/Facebook), which blocks the camera, microphone and Sarah’s voice. Tap the ⋮ menu → <strong>Open in Chrome</strong> (Android) — or copy the link and open it in <strong>Safari</strong> (iPhone) — then allow camera &amp; microphone when asked.
+            {isAndroid && (
+              <span className="mt-2 block">
+                <a href={`intent://${typeof location !== "undefined" ? location.host : ""}${typeof location !== "undefined" ? location.pathname : ""}${typeof location !== "undefined" ? location.search : ""}#Intent;scheme=https;package=com.android.chrome;action=android.intent.action.VIEW;end`} className="inline-flex min-h-[44px] items-center rounded-lg bg-amber-600 px-4 py-2 text-sm font-bold text-white hover:bg-amber-500">
+                  Open in Chrome
+                </a>
+              </span>
+            )}
           </div>
         )}
 
