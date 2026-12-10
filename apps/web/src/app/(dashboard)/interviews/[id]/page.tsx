@@ -1,9 +1,9 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { apiGet, apiPost, apiPut, fmtDate, parseList, prettyStatus } from "@/lib/client";
-import { PageHeader, Card, Field, TextArea, SelectInput, FormError, Loading, Alert, Badge, ScoreBadge, btnPrimary, btnSecondary, CopyButton } from "@/components/ui";
+import { apiGet, apiPost, apiPut, apiDelete, fmtDate, parseList, prettyStatus } from "@/lib/client";
+import { PageHeader, Card, Field, TextArea, TextInput, SelectInput, FormError, Loading, Alert, Badge, ScoreBadge, btnPrimary, btnSecondary, btnDanger, CopyButton } from "@/components/ui";
 import ReportView from "@/components/ReportView";
 import InviteDialog from "@/components/InviteDialog";
 
@@ -11,6 +11,7 @@ function evList(v: unknown): string[] { return parseList(v); }
 
 export default function InterviewDetailPage() {
   const { id } = useParams() as { id: string };
+  const router = useRouter();
   const [it, setIt] = useState<any>(null);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
@@ -21,17 +22,33 @@ export default function InterviewDetailPage() {
   const [reviewEdits, setReviewEdits] = useState<Record<string, { score: string; comment: string }>>({});
   const [link, setLink] = useState("");
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [scheduledAt, setScheduledAt] = useState("");
+  const [assignedStaffId, setAssignedStaffId] = useState("");
+  const [staffOptions, setStaffOptions] = useState<any[]>([]);
+  // Inline edit/delete state (recordings, asked questions, answers)
+  const [busyId, setBusyId] = useState("");
+  const [editingQId, setEditingQId] = useState("");
+  const [editQText, setEditQText] = useState("");
+  const [editingRespId, setEditingRespId] = useState("");
+  const [editAnswerText, setEditAnswerText] = useState("");
 
   const load = useCallback(async () => {
     try {
       const d = await apiGet(`/api/interviews/${id}`);
       setIt(d); setRemarks(d.staffRemarks || ""); setResult(d.result || ""); setStatus(d.status || "");
+      setAssignedStaffId(d.assignedStaffId || "");
+      if (d.scheduledAt) {
+        const dt = new Date(d.scheduledAt);
+        const pad = (n: number) => String(n).padStart(2, "0");
+        setScheduledAt(`${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`);
+      } else setScheduledAt("");
       const edits: any = {};
       for (const e of d.evaluations || []) edits[e.id] = { score: String(e.score ?? ""), comment: e.reviewerComment || "" };
       setReviewEdits(edits);
     } catch (e: any) { setErr(e.message); }
   }, [id]);
   useEffect(() => { load(); }, [load]);
+  useEffect(() => { apiGet("/api/users?pageSize=100").then((d: any) => setStaffOptions(d.items || [])).catch(() => setStaffOptions([])); }, []);
 
   if (err && !it) return <FormError msg={err} />;
   if (!it) return <Loading label="Loading interview…" />;
@@ -51,9 +68,51 @@ export default function InterviewDetailPage() {
     } catch (e: any) { setErr(e.message); }
   }
   async function saveStatus() {
-    setErr("");
-    try { await apiPut(`/api/interviews/${it.id}`, { status, staffRemarks: remarks }); setMsg("Status saved."); load(); }
-    catch (e: any) { setErr(e.message); }
+    setErr(""); setMsg("");
+    try {
+      await apiPut(`/api/interviews/${it.id}`, {
+        status, staffRemarks: remarks,
+        scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : undefined,
+        assignedStaffId: assignedStaffId || null,
+      });
+      setMsg("Interview details saved."); load();
+    } catch (e: any) { setErr(e.message); }
+  }
+
+  async function deleteRecording(r: any) {
+    if (!confirm(`Permanently delete this ${r.type} recording (${fmtDate(r.createdAt)})?\n\nThe private file and its record will be removed forever and cannot be recovered.`)) return;
+    setErr(""); setMsg(""); setBusyId(r.id);
+    try { await apiDelete(`/api/recordings/${r.id}`); setMsg("Recording deleted."); load(); }
+    catch (e: any) { setErr(e.message); } finally { setBusyId(""); }
+  }
+  async function deleteQuestion(q: any, idx: number) {
+    if (!confirm(`Delete question Q${idx + 1} from this interview?\n\n“${q.text}”\n\nIts recorded answer and AI evaluation (if any) will also be removed, remaining questions renumber, the overall score is recalculated and the generated report summary is cleared. This cannot be undone.`)) return;
+    setErr(""); setMsg(""); setBusyId(q.id);
+    try { await apiDelete(`/api/interviews/${it.id}/questions/${q.id}`); setMsg(`Question Q${idx + 1} deleted.`); setEditingQId(""); load(); }
+    catch (e: any) { setErr(e.message); } finally { setBusyId(""); }
+  }
+  async function saveQuestionEdit(q: any) {
+    if (!editQText.trim()) { setErr("Question text cannot be empty."); return; }
+    setErr(""); setBusyId(q.id);
+    try { await apiPut(`/api/interviews/${it.id}/questions/${q.id}`, { text: editQText.trim() }); setMsg("Question updated."); setEditingQId(""); load(); }
+    catch (e: any) { setErr(e.message); } finally { setBusyId(""); }
+  }
+  async function saveAnswerEdit(resp: any) {
+    setErr(""); setBusyId(resp.id);
+    try { await apiPut(`/api/interviews/${it.id}/responses/${resp.id}`, { answerText: editAnswerText }); setMsg("Answer updated."); setEditingRespId(""); load(); }
+    catch (e: any) { setErr(e.message); } finally { setBusyId(""); }
+  }
+  async function deleteAnswer(resp: any, idx: number) {
+    if (!confirm(`Delete the recorded answer for Q${idx + 1}?\n\nThe answer and its AI evaluation will be removed (the question stays, shown as not answered), the overall score is recalculated and the generated report summary is cleared. This cannot be undone.`)) return;
+    setErr(""); setMsg(""); setBusyId(resp.id);
+    try { await apiDelete(`/api/interviews/${it.id}/responses/${resp.id}`); setMsg(`Answer for Q${idx + 1} deleted.`); setEditingRespId(""); load(); }
+    catch (e: any) { setErr(e.message); } finally { setBusyId(""); }
+  }
+  async function deleteInterview() {
+    if (!confirm(`PERMANENTLY DELETE interview ${it.reference}?\n\nThis removes the interview, all its questions, answers, evaluations, report and recording files. This cannot be undone (the applicant record itself is kept).`)) return;
+    setErr(""); setBusyId("interview");
+    try { await apiDelete(`/api/interviews/${it.id}`); router.push("/interviews"); }
+    catch (e: any) { setErr(e.message); setBusyId(""); }
   }
 
   const responsesByOrder = new Map<number, any>((it.responses || []).map((r: any) => [r.order, r]));
@@ -68,6 +127,7 @@ export default function InterviewDetailPage() {
           <button className={btnPrimary} onClick={() => setInviteOpen(true)}>✉️ Invite applicant</button>
           <button className={btnSecondary} onClick={regenerate}>Regenerate secure link</button>
           <button className={btnPrimary} onClick={() => window.print()}>🖨️ Print / PDF report</button>
+          <button className={btnDanger} disabled={busyId === "interview"} onClick={deleteInterview}>{busyId === "interview" ? "Deleting…" : "🗑️ Delete interview"}</button>
         </>} />
       <FormError msg={err} />
       {msg && <Alert tone="success">{msg}</Alert>}
@@ -109,9 +169,15 @@ export default function InterviewDetailPage() {
                 <option value="">—</option><option value="PASS_RECOMMENDED">Pass recommended</option><option value="BORDERLINE_REVIEW">Borderline — review</option><option value="DEVELOPMENT_RECOMMENDED">Development recommended</option>
               </SelectInput></Field>
               <div className="sm:col-span-2"><Field label="Staff remarks"><TextArea value={remarks} onChange={e => setRemarks(e.target.value)} rows={4} /></Field></div>
+              <Field label="Scheduled date / time"><TextInput type="datetime-local" value={scheduledAt} onChange={e => setScheduledAt(e.target.value)} /></Field>
+              <Field label="Assigned staff"><SelectInput value={assignedStaffId} onChange={e => setAssignedStaffId(e.target.value)}>
+                <option value="">— Unassigned —</option>
+                {staffOptions.map((s: any) => <option key={s.id} value={s.id}>{s.fullName} ({s.role?.name || ""})</option>)}
+                {assignedStaffId && !staffOptions.some((s: any) => s.id === assignedStaffId) && it.assignedStaff ? <option value={assignedStaffId}>{it.assignedStaff.fullName}</option> : null}
+              </SelectInput></Field>
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
-              <button className={btnSecondary} onClick={saveStatus}>Save status</button>
+              <button className={btnSecondary} onClick={saveStatus}>Save details</button>
               <button className={btnPrimary} onClick={() => saveMeta(false)}>Save review</button>
               <button className={btnPrimary} onClick={() => saveMeta(true)}>Finalise review (REVIEWED)</button>
             </div>
@@ -126,17 +192,41 @@ export default function InterviewDetailPage() {
                     <li key={r.id} className="border-b pb-3 last:border-0">
                       <span className="font-medium">{r.type} · {fmtDate(r.createdAt)}</span>
                       <span className="block text-xs text-slate-400">Consent: {r.consentGiven ? "Yes" : "No"} · {r.sizeBytes ? `${Math.round(r.sizeBytes / 1024)} KB` : ""}</span>
-                      <a className="text-sm font-semibold text-brand-700 hover:underline" href={`/api/recordings/${r.id}`}>▶ Play / download (staff only)</a>
+                      <span className="mt-1 flex flex-wrap items-center gap-2">
+                        <a className="text-sm font-semibold text-brand-700 hover:underline" href={`/api/recordings/${r.id}`}>▶ Play / download (staff only)</a>
+                        <button className={btnDanger + " px-2.5 py-1 text-xs"} disabled={busyId === r.id} onClick={() => deleteRecording(r)}>{busyId === r.id ? "Deleting…" : "🗑️ Delete recording"}</button>
+                      </span>
                     </li>
                   ))}
                 </ul>
               )}
             </Card>
             <Card className="p-6">
-              <h3 className="mb-3 font-bold text-brand-900">Questions in this interview</h3>
-              <ol className="list-decimal space-y-1.5 pl-5 text-sm text-slate-600">
-                {(it.questions || []).map((q: any) => <li key={q.id}>{q.text}</li>)}
-              </ol>
+              <h3 className="mb-1 font-bold text-brand-900">Questions in this interview</h3>
+              <p className="mb-3 text-xs text-slate-400">Previously asked questions — edit the wording or delete a question (with its answer/evaluation) if needed.</p>
+              {(it.questions || []).length === 0 ? <p className="text-sm text-slate-400">No questions in this interview.</p> : (
+                <ol className="list-decimal space-y-2.5 pl-5 text-sm text-slate-600">
+                  {(it.questions || []).map((q: any, idx: number) => (
+                    <li key={q.id}>
+                      {editingQId === q.id ? (
+                        <div className="space-y-2">
+                          <TextArea value={editQText} onChange={e => setEditQText(e.target.value)} rows={2} />
+                          <div className="flex gap-1.5">
+                            <button className={btnPrimary + " px-2.5 py-1 text-xs"} disabled={busyId === q.id} onClick={() => saveQuestionEdit(q)}>{busyId === q.id ? "Saving…" : "Save"}</button>
+                            <button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => setEditingQId("")}>Cancel</button>
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="flex flex-wrap items-start gap-1.5">
+                          <span className="min-w-0 flex-1">{q.text}</span>
+                          <button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => { setEditingQId(q.id); setEditQText(q.text); }}>✏️ Edit</button>
+                          <button className={btnDanger + " px-2.5 py-1 text-xs"} disabled={busyId === q.id} onClick={() => deleteQuestion(q, idx)}>{busyId === q.id ? "Deleting…" : "🗑️ Delete"}</button>
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              )}
             </Card>
           </div>
         </div>
@@ -150,10 +240,41 @@ export default function InterviewDetailPage() {
             const ev = resp ? evalByResponse.get(resp.id) : (it.evaluations || []).find((e: any) => !e.responseId);
             return (
               <div key={q.id} className="mb-5 rounded-xl border border-slate-200 p-4 last:mb-0">
-                <p className="text-sm font-semibold text-brand-900">Q{idx + 1}. {q.text}</p>
+                <div className="flex flex-wrap items-start gap-2">
+                  <p className="min-w-0 flex-1 text-sm font-semibold text-brand-900">Q{idx + 1}. {q.text}</p>
+                  <span className="flex gap-1.5">
+                    <button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => { setEditingQId(editingQId === q.id ? "" : q.id); setEditQText(q.text); }}>✏️ Edit question</button>
+                    <button className={btnDanger + " px-2.5 py-1 text-xs"} disabled={busyId === q.id} onClick={() => deleteQuestion(q, idx)}>{busyId === q.id ? "Deleting…" : "🗑️ Delete question"}</button>
+                  </span>
+                </div>
+                {editingQId === q.id && (
+                  <div className="mt-2 space-y-2">
+                    <TextArea value={editQText} onChange={e => setEditQText(e.target.value)} rows={2} />
+                    <div className="flex gap-1.5">
+                      <button className={btnPrimary + " px-2.5 py-1 text-xs"} disabled={busyId === q.id} onClick={() => saveQuestionEdit(q)}>{busyId === q.id ? "Saving…" : "Save question"}</button>
+                      <button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => setEditingQId("")}>Cancel</button>
+                    </div>
+                  </div>
+                )}
                 {resp ? (
                   <>
-                    <p className="mt-2 whitespace-pre-wrap rounded-lg bg-slate-50 px-3 py-2 text-sm">{resp.answerText || <em className="text-slate-400">(no answer recorded)</em>}</p>
+                    {editingRespId === resp.id ? (
+                      <div className="mt-2 space-y-2">
+                        <TextArea value={editAnswerText} onChange={e => setEditAnswerText(e.target.value)} rows={3} aria-label="Edit answer" />
+                        <div className="flex gap-1.5">
+                          <button className={btnPrimary + " px-2.5 py-1 text-xs"} disabled={busyId === resp.id} onClick={() => saveAnswerEdit(resp)}>{busyId === resp.id ? "Saving…" : "Save answer"}</button>
+                          <button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => setEditingRespId("")}>Cancel</button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <p className="mt-2 whitespace-pre-wrap rounded-lg bg-slate-50 px-3 py-2 text-sm">{resp.answerText || <em className="text-slate-400">(no answer recorded)</em>}</p>
+                        <div className="mt-1.5 flex gap-1.5">
+                          <button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => { setEditingRespId(resp.id); setEditAnswerText(resp.answerText || ""); }}>✏️ Edit answer</button>
+                          <button className={btnDanger + " px-2.5 py-1 text-xs"} disabled={busyId === resp.id} onClick={() => deleteAnswer(resp, idx)}>{busyId === resp.id ? "Deleting…" : "🗑️ Delete answer"}</button>
+                        </div>
+                      </>
+                    )}
                     {ev ? (
                       <div className="mt-3 grid gap-4 lg:grid-cols-2">
                         <div className="text-sm">

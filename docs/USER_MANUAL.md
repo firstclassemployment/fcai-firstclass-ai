@@ -45,6 +45,12 @@ Your sidebar only shows modules your role may use.
 5. **Review:** open the interview → *Responses & Evaluation*: read each answer, AI scores (0–100 per criterion),
    positive/missing/incorrect points and suggestions. Correct any score, add a reviewer comment. Then set Staff
    Remarks + Result recommendation → **Save review**, or **Finalise review** (status REVIEWED).
+   **Edit/delete on the interview detail page:** ✏️ edit a previously asked question’s wording or a recorded
+   answer; 🗑️ delete a recording (Play/download stays, staff-only), an answer (question stays, shown unanswered),
+   or a question (its answer + evaluation go too, remaining questions renumber and the overall score/report are
+   recalculated/cleared); edit Status/Result/Remarks/**Scheduled date**/**Assigned staff** → *Save details*;
+   🗑️ *Delete interview* (header, or 🗑️ Delete in the Interviews list) permanently removes the interview with its
+   recordings. All deletions/edits are audit-logged and need the *interviews:manage* permission.
 6. **Report:** *Report* tab (or Reports list) shows the branded report — use **Print / Save as PDF**. It is labelled
    advisory; share only with authorised people (passport numbers are not printed in reports).
 7. **Questions:** maintain the bank by occupation/country/employer/visa. Use *Approved answer* to version answers

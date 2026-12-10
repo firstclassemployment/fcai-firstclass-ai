@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useState, Suspense} from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { apiGet, apiPost, fmtDate, prettyStatus } from "@/lib/client";
-import { PageHeader, Card, Field, TextInput, SelectInput, FormError, EmptyState, Loading, SearchBar, btnPrimary, btnSecondary, Badge, ScoreBadge, Alert, CopyButton } from "@/components/ui";
+import { apiGet, apiPost, apiDelete, fmtDate, prettyStatus } from "@/lib/client";
+import { PageHeader, Card, Field, TextInput, SelectInput, FormError, EmptyState, Loading, SearchBar, btnPrimary, btnSecondary, btnDanger, Badge, ScoreBadge, Alert, CopyButton } from "@/components/ui";
 import InviteDialog from "@/components/InviteDialog";
 
 const STATUSES = ["", "DRAFT","PENDING","INVITATION_SENT","LINK_GENERATED","NOT_STARTED","STARTED","IN_PROGRESS","COMPLETED","EXPIRED","CANCELLED","REVIEWED"];
@@ -32,6 +32,11 @@ function InterviewsPage() {
   }, [page, q, status]);
   useEffect(() => { load(); }, [load]);
 
+  async function deleteInterview(i: any) {
+    if (!confirm(`PERMANENTLY DELETE interview ${i.reference}?\n\nThis removes the interview, its questions, answers, evaluations, report and recording files. This cannot be undone (the applicant record itself is kept).`)) return;
+    try { await apiDelete(`/api/interviews/${i.id}`); load(); } catch (e: any) { setErr(e.message); }
+  }
+
   return (
     <div>
       <PageHeader title="Interviews" subtitle="Reference format FCEI-DDMMYYYY-000125 · secure token links with expiry"
@@ -59,7 +64,7 @@ function InterviewsPage() {
         <Card className="overflow-x-auto">
           <table className="w-full min-w-[820px] text-left text-sm">
             <thead><tr className="border-b bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-              <th className="px-4 py-3">Reference</th><th className="px-4 py-3">Applicant</th><th className="px-4 py-3">Employer / Country / Job</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Scheduled</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Score</th><th className="px-4 py-3">Invite</th>
+              <th className="px-4 py-3">Reference</th><th className="px-4 py-3">Applicant</th><th className="px-4 py-3">Employer / Country / Job</th><th className="px-4 py-3">Type</th><th className="px-4 py-3">Scheduled</th><th className="px-4 py-3">Status</th><th className="px-4 py-3">Score</th><th className="px-4 py-3">Actions</th>
             </tr></thead>
             <tbody>
               {items.map(i => (
@@ -71,7 +76,7 @@ function InterviewsPage() {
                   <td className="px-4 py-3 text-slate-500">{fmtDate(i.scheduledAt)}</td>
                   <td className="px-4 py-3"><Badge value={i.status} /></td>
                   <td className="px-4 py-3"><ScoreBadge score={i.overallScore} /></td>
-                  <td className="px-4 py-3"><button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => setInviteFor(i)}>✉️ Invite</button></td>
+                  <td className="px-4 py-3"><span className="flex gap-1.5"><button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => setInviteFor(i)}>✉️ Invite</button><button className={btnDanger + " px-2.5 py-1 text-xs"} onClick={() => deleteInterview(i)}>🗑️ Delete</button></span></td>
                 </tr>
               ))}
             </tbody>

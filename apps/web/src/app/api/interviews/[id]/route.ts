@@ -45,5 +45,20 @@ export async function PUT(req: Request, ctx: { params: { id: string } }) {
   } catch (e) { return handleError(e); }
 }
 export async function DELETE(_r: Request, ctx: { params: { id: string } }) {
-  try { const u = await guard("interviews:manage"); await prisma.interview.delete({ where: { id: ctx.params.id } }); await audit(u.id, "DELETE_INTERVIEW", "Interview", ctx.params.id); return ok({ deleted: true }); } catch (e) { return handleError(e); }
+  try {
+    const u = await guard("interviews:manage");
+    const interview = await prisma.interview.findUnique({ where: { id: ctx.params.id }, select: { id: true, reference: true, recordings: { select: { filePath: true } } } });
+    if (!interview) return fail("Interview not found", 404);
+    await prisma.interview.delete({ where: { id: ctx.params.id } });
+    // Best-effort: remove private recording files (DB rows cascade with the interview)
+    try {
+      const { unlink } = await import("fs/promises");
+      const pathMod = await import("path");
+      for (const r of interview.recordings || []) {
+        await unlink(pathMod.join(process.cwd(), process.env.STORAGE_LOCAL_PATH || "./uploads", r.filePath)).catch(() => null);
+      }
+    } catch { /* files may already be gone */ }
+    await audit(u.id, "DELETE_INTERVIEW", "Interview", ctx.params.id, interview.reference);
+    return ok({ deleted: true });
+  } catch (e) { return handleError(e); }
 }
