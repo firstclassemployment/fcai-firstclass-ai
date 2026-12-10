@@ -36,6 +36,7 @@ export default function App() {
   const [showMenuBar, setShowMenuBar] = useState(true);
   const [autoSubmitVoice, setAutoSubmitVoice] = useState(true);
   const [autoSubmitPauseSec, setAutoSubmitPauseSec] = useState(10);
+  const [voiceOnly, setVoiceOnly] = useState(true);
   const [ttsEnabled, setTtsEnabled] = useState(true);
   const [showTtsControls, setShowTtsControls] = useState(true);
   const [accent, setAccent] = useState(DEFAULT_ACCENT);
@@ -61,6 +62,7 @@ export default function App() {
     if (typeof c?.showMenuBar === "boolean") setShowMenuBar(c.showMenuBar);
     if (typeof c?.autoSubmitVoice === "boolean") setAutoSubmitVoice(c.autoSubmitVoice);
     if (typeof c?.autoSubmitPauseSec === "number") setAutoSubmitPauseSec(Math.min(30, Math.max(3, c.autoSubmitPauseSec)));
+    if (typeof c?.voiceOnly === "boolean") setVoiceOnly(c.voiceOnly);
     if (typeof c?.ttsEnabled === "boolean") setTtsEnabled(c.ttsEnabled);
     if (typeof c?.showTtsControls === "boolean") setShowTtsControls(c.showTtsControls);
     if (typeof c?.accentColor === "string" && /^#[0-9a-fA-F]{6}$/.test(c.accentColor)) setAccent(c.accentColor);
@@ -86,7 +88,7 @@ export default function App() {
   }, []);
 
   async function persist(): Promise<boolean> {
-    const saved = await bridge?.saveConfig({ serverUrl: url.trim(), openDirectly, checkUpdates, accentColor: accent, showMenuBar, updateFeedUrl: updateFeedUrl.trim(), autoSubmitVoice, autoSubmitPauseSec, ttsEnabled, showTtsControls });
+    const saved = await bridge?.saveConfig({ serverUrl: url.trim(), openDirectly, checkUpdates, accentColor: accent, showMenuBar, updateFeedUrl: updateFeedUrl.trim(), autoSubmitVoice, autoSubmitPauseSec, voiceOnly, ttsEnabled, showTtsControls });
     if (saved && !saved.ok) { setErr(saved.error || "Could not save settings."); return false; }
     if (saved) applyConfig(saved);
     return true;
@@ -231,6 +233,8 @@ export default function App() {
             <input type="number" min={3} max={30} value={autoSubmitPauseSec} onChange={e => setAutoSubmitPauseSec(Math.min(30, Math.max(3, Number(e.target.value) || 10)))} style={{ ...input, maxWidth: 140 }} />
             <div style={{ fontSize: 12, color: "#64748b", marginTop: 6 }}>On this PC: Sarah waits for this full silence gap — every word resets it, so she never jumps in mid-answer (applicants can pause 8–10 seconds between words while thinking). FCAI Settings (web) has the same dashboard default.</div>
           </div>
+          <Toggle checked={voiceOnly} onChange={setVoiceOnly} accent={accent} label="Voice-only interviews — hide text answer box (default ON)"
+            hint="On this PC: the applicant screen hides the typed answer box and the “Answer by voice” button — Sarah speaks, the mic opens automatically, and answers auto-send after the pause. The auto-send tick box is not shown (auto-send is the default). Turn off to show the text box and manual mic button again. Browsers without speech recognition always show the text box. FCAI Settings (web) has the same dashboard default." />
           <Toggle checked={ttsEnabled} onChange={setTtsEnabled} accent={accent} label="Sarah text-to-speech voice (default ON)"
             hint="Controls whether Sarah speaks questions aloud in the interview on this PC. Applicants can also mute locally during the interview." />
           <Toggle checked={showTtsControls} onChange={setShowTtsControls} accent={accent} label="Show text-to-speech controls (default ON)"

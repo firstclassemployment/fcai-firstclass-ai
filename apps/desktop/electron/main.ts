@@ -35,6 +35,8 @@ interface FcaiSettings {
   autoSubmitVoice: boolean;
   /** Silence gap (seconds, 3–30, default 10) Sarah waits before auto-sending a voice answer. */
   autoSubmitPauseSec: number;
+  /** Voice-only mode: hide typed answer box + mic button in the portal on this PC (default on). */
+  voiceOnly: boolean;
   ttsEnabled: boolean;
   showTtsControls: boolean;
 }
@@ -48,6 +50,7 @@ const DEFAULT_SETTINGS: FcaiSettings = {
   updateFeedUrl: "https://fcai.firstclassemployment.com/api/desktop-updates",
   autoSubmitVoice: true,
   autoSubmitPauseSec: 10,
+  voiceOnly: true,
   ttsEnabled: true,
   showTtsControls: true,
 };
@@ -83,6 +86,7 @@ function loadSettings(): FcaiSettings {
     else merged.updateFeedUrl = merged.updateFeedUrl.trim().replace(/\/$/, "");
     merged.autoSubmitVoice = merged.autoSubmitVoice !== false;
     { const p = Number(merged.autoSubmitPauseSec); merged.autoSubmitPauseSec = Number.isFinite(p) ? Math.min(30, Math.max(3, Math.round(p))) : 10; }
+    merged.voiceOnly = merged.voiceOnly !== false;
     merged.ttsEnabled = merged.ttsEnabled !== false;
     merged.showTtsControls = merged.showTtsControls !== false;
     return merged;
@@ -217,7 +221,7 @@ function createWindow() {
     // Sync this PC's interview prefs into the FCAI web app (same-origin localStorage)
     // so the applicant portal + dashboard on this device honour the desktop toggles.
     try {
-      const prefs = JSON.stringify({ autoSubmitVoice: settings.autoSubmitVoice, autoSubmitPauseSec: settings.autoSubmitPauseSec, ttsEnabled: settings.ttsEnabled, showTtsControls: settings.showTtsControls });
+      const prefs = JSON.stringify({ autoSubmitVoice: settings.autoSubmitVoice, autoSubmitPauseSec: settings.autoSubmitPauseSec, voiceOnly: settings.voiceOnly, ttsEnabled: settings.ttsEnabled, showTtsControls: settings.showTtsControls });
       void mainWindow?.webContents.executeJavaScript(`try { if (location.origin === ${JSON.stringify(originOf(centralUrl))}) localStorage.setItem('fcaiInterviewPrefs', ${JSON.stringify(prefs)}); } catch (e) {}`).catch(() => null);
     } catch { /* non-central page */ }
   });
@@ -325,6 +329,7 @@ ipcMain.handle("fcai:save-config", (_event, input: any) => {
         updateFeedUrl: typeof input?.updateFeedUrl === "string" && input.updateFeedUrl.trim() !== "" ? input.updateFeedUrl.trim().replace(/\/$/, "") : settings.updateFeedUrl,
         autoSubmitVoice: input?.autoSubmitVoice !== false,
         autoSubmitPauseSec: (() => { const p = Number(input?.autoSubmitPauseSec); return Number.isFinite(p) ? Math.min(30, Math.max(3, Math.round(p))) : settings.autoSubmitPauseSec; })(),
+        voiceOnly: input?.voiceOnly !== false,
         ttsEnabled: input?.ttsEnabled !== false,
         showTtsControls: input?.showTtsControls !== false,
       };
@@ -337,7 +342,7 @@ ipcMain.handle("fcai:save-config", (_event, input: any) => {
     configureUpdater(); // apply any changed update feed URL immediately
     log(`Settings saved: serverUrl=${centralUrl} openDirectly=${settings.openDirectly} checkUpdates=${settings.checkUpdates} accent=${settings.accentColor} menuBar=${settings.showMenuBar} interviewPrefs(auto/pauseSec/tts/showTts)=${settings.autoSubmitVoice}/${settings.autoSubmitPauseSec}/${settings.ttsEnabled}/${settings.showTtsControls}`);
     try {
-      const prefs = JSON.stringify({ autoSubmitVoice: settings.autoSubmitVoice, autoSubmitPauseSec: settings.autoSubmitPauseSec, ttsEnabled: settings.ttsEnabled, showTtsControls: settings.showTtsControls });
+      const prefs = JSON.stringify({ autoSubmitVoice: settings.autoSubmitVoice, autoSubmitPauseSec: settings.autoSubmitPauseSec, voiceOnly: settings.voiceOnly, ttsEnabled: settings.ttsEnabled, showTtsControls: settings.showTtsControls });
       void mainWindow?.webContents.executeJavaScript(`try { if (location.origin === ${JSON.stringify(originOf(centralUrl))}) localStorage.setItem('fcaiInterviewPrefs', ${JSON.stringify(prefs)}); } catch (e) {}`).catch(() => null);
     } catch { /* ignore */ }
     return { ok: true, ...settings, logoDataUrl: logoDataUrl() };

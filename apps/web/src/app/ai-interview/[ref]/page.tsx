@@ -63,6 +63,10 @@ function ApplicantInterviewPage() {
   // Interview behaviour prefs (server dashboard defaults + this-device overrides):
   // auto-submit voice answers when speech pauses, Sarah TTS on/off, show/hide TTS controls.
   const [autoSubmit, setAutoSubmit] = useState(true);
+  const [voiceOnly, setVoiceOnly] = useState(true);
+  const voiceOnlyRef = useRef(true);
+  const phaseRef = useRef<Phase>("verify");
+  const startListeningRef = useRef<(() => void) | null>(null);
   const [autoPauseSec, setAutoPauseSec] = useState(10);
   const [autoWaitSec, setAutoWaitSec] = useState<number | null>(null);
   const [ttsEnabled, setTtsEnabled] = useState(true);
@@ -80,6 +84,8 @@ function ApplicantInterviewPage() {
   const submitAnswerRef = useRef<(textOverride?: string) => Promise<void>>(async () => undefined);
   const recordingWantedRef = useRef(false);
   useEffect(() => { autoRef.current = autoSubmit; }, [autoSubmit]);
+  useEffect(() => { voiceOnlyRef.current = voiceOnly; }, [voiceOnly]);
+  useEffect(() => { phaseRef.current = phase; }, [phase]);
   useEffect(() => { ttsRef.current = ttsEnabled; }, [ttsEnabled]);
   useEffect(() => { busyRef.current = busy; }, [busy]);
   useEffect(() => { draftRef.current = draft; }, [draft]);
@@ -122,6 +128,22 @@ function ApplicantInterviewPage() {
     }, remaining);
   }
 
+  /**
+   * Voice-only mode: after Sarah finishes speaking, open the microphone
+   * automatically so the applicant just answers by voice (no button tap).
+   * Called from Sarah's utterance end/error and when her voice is disabled.
+   */
+  function maybeAutoListen() {
+    if (!voiceOnlyRef.current || !autoRef.current || busyRef.current || phaseRef.current !== "interview" || !currentQRef.current) return;
+    const cb = startListeningRef.current;
+    if (!cb) return;
+    window.setTimeout(() => {
+      if (!voiceOnlyRef.current || !autoRef.current || busyRef.current || phaseRef.current !== "interview") return;
+      if (recognitionRef.current) return; // already listening
+      cb();
+    }, 350);
+  }
+
   useEffect(() => {
     const t = search.get("token") || (typeof window !== "undefined" ? sessionStorage.getItem(`fcai-token-${ref}`) || "" : "");
     if (t) { setToken(t); sessionStorage.setItem(`fcai-token-${ref}`, t); }
@@ -139,53 +161,92 @@ function ApplicantInterviewPage() {
   }, [token]);
 
   const pendingSpeakRef = useRef("");
+  const speakGenRef = useRef(0);
+  const speakResumeTimerRef = useRef<number | undefined>(undefined);
+  const [voiceBlocked, setVoiceBlocked] = useState(false);
 
   /**
-   * Sarah's voice. Mobile browsers are strict here:
-   * - iOS Safari only allows speech after a user gesture (tap) — beginInterview()
-   *   unlocks it synchronously on the "I am ready" tap via unlockSpeech().
-   * - Voices often load asynchronously on phones (getVoices() is empty at first):
-   *   if empty we speak immediately with the default voice AND retry on
-   *   `voiceschanged` so a proper voice is picked up as soon as it appears.
-   * - The applicant can always re-trigger speech with the Repeat/Hear buttons
-   *   (a tap = a gesture, so it works even if an earlier automatic utterance was blocked).
+   * Sarah's voice — built for flaky mobile/desktop speechSynthesis:
+   * - Chrome silently DROPS an utterance spoken in the same tick as cancel():
+   *   we cancel, then speak after a short delay.
+   * - Long single utterances get dropped/paused on Chrome Android: text is
+   *   split into sentence segments queued back-to-back, with a periodic
+   *   resume() watchdog while speaking.
+   * - Voices load async on phones: if none yet, speak now with the default
+   *   voice and re-pick once `voiceschanged` fires — but never restart a
+   *   segment that already started (generation guard).
+   * - Prefer LOCAL voices (remote Google voices fail silently offline).
+   * - iOS Safari needs a tap gesture: beginInterview() unlocks via
+   *   unlockSpeech() synchronously in the tap; Hear/Repeat buttons are taps too.
+   * - On a real synthesis error we retry once with the default voice, then
+   *   surface a hint (voiceBlocked) instead of failing silently.
    */
   const speak = useCallback((text: string) => {
-    if (!ttsRef.current) return;
+    if (!ttsRef.current) { pendingSpeakRef.current = ""; maybeAutoListen(); return; }
     if (!("speechSynthesis" in window) || !text) return;
+    const gen = ++speakGenRef.current;
     pendingSpeakRef.current = text;
-    const doSpeak = () => {
-      if (pendingSpeakRef.current !== text || !ttsRef.current) return;
-      try { window.speechSynthesis.resume(); } catch { /* ignore */ }
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = LANG_CODES[info?.language] || "en-US";
-      u.rate = 0.96; u.pitch = 1.05;
-      const voices = window.speechSynthesis.getVoices();
-      const langPrefix = u.lang.split("-")[0];
-      const voice = voices.find(v => v.lang?.toLowerCase().startsWith(langPrefix) && /female|zira|samantha|karen|aria/i.test(v.name))
-        || voices.find(v => v.lang?.toLowerCase().startsWith(langPrefix))
-        || voices.find(v => v.lang?.toLowerCase().startsWith("en") && /female|zira|google us english|microsoft aria|samantha|karen/i.test(v.name));
-      if (voice) u.voice = voice;
-      let started = false;
-      u.onstart = () => { started = true; if (pendingSpeakRef.current === text) pendingSpeakRef.current = ""; setSpeaking(true); };
-      u.onend = () => { if (pendingSpeakRef.current === text) pendingSpeakRef.current = ""; setSpeaking(false); };
-      u.onerror = () => { setSpeaking(false); };
-      window.speechSynthesis.speak(u);
-      setSpeaking(true);
-      // Watchdog: if speech never started (mobile paused/blocked state), nudge resume once.
-      window.setTimeout(() => {
-        if (!started && pendingSpeakRef.current === text && ttsRef.current) {
-          try { window.speechSynthesis.resume(); } catch { /* ignore */ }
-        }
-      }, 1200);
+    const ss = window.speechSynthesis;
+    const lang = LANG_CODES[info?.language] || "en-US";
+    const langPrefix = lang.split("-")[0].toLowerCase();
+    const pickVoice = (useVoice: boolean) => {
+      if (!useVoice) return undefined;
+      const vs = ss.getVoices();
+      return vs.find(v => v.localService && v.lang?.toLowerCase().startsWith(langPrefix) && /female|zira|samantha|karen|aria/i.test(v.name))
+        || vs.find(v => v.localService && v.lang?.toLowerCase().startsWith(langPrefix))
+        || vs.find(v => v.lang?.toLowerCase().startsWith(langPrefix) && /female|zira|samantha|karen|aria/i.test(v.name))
+        || vs.find(v => v.lang?.toLowerCase().startsWith(langPrefix))
+        || vs.find(v => v.localService && v.lang?.toLowerCase().startsWith("en"));
     };
-    if (!window.speechSynthesis.getVoices().length) {
-      const onVoices = () => { window.speechSynthesis.removeEventListener("voiceschanged", onVoices); doSpeak(); };
-      window.speechSynthesis.addEventListener("voiceschanged", onVoices);
-      window.setTimeout(() => { window.speechSynthesis.removeEventListener("voiceschanged", onVoices); }, 3000);
+    const segments = (text.match(/[^.!?]+[.!?]+["”)]?\s*|[^.!?]+$/g) || [text]).map(s => s.trim()).filter(Boolean);
+    let retried = false;
+    const queueSpeak = (useVoice: boolean) => {
+      if (speakGenRef.current !== gen || !ttsRef.current) return;
+      stopListening(); // never let the mic hear Sarah's own voice
+      try { ss.resume(); } catch { /* ignore */ }
+      ss.cancel();
+      window.setTimeout(() => {
+        if (speakGenRef.current !== gen || !ttsRef.current) return;
+        const voice = pickVoice(useVoice);
+        segments.forEach((seg, i) => {
+          const u = new SpeechSynthesisUtterance(seg);
+          u.lang = lang; u.rate = 0.96; u.pitch = 1.05;
+          if (voice) u.voice = voice;
+          u.onstart = () => {
+            if (speakGenRef.current !== gen) return;
+            setSpeaking(true); setVoiceBlocked(false);
+            if (pendingSpeakRef.current === text) pendingSpeakRef.current = "";
+          };
+          u.onend = () => {
+            if (speakGenRef.current !== gen) return;
+            if (i === segments.length - 1) {
+              setSpeaking(false);
+              window.clearInterval(speakResumeTimerRef.current);
+              maybeAutoListen();
+            }
+          };
+          u.onerror = (e: any) => {
+            if (speakGenRef.current !== gen) return;
+            const errName = e?.error || "";
+            if (errName === "canceled" || errName === "interrupted") return;
+            if (!retried && useVoice) { retried = true; window.setTimeout(() => queueSpeak(false), 200); return; }
+            if (i === segments.length - 1) { setSpeaking(false); window.clearInterval(speakResumeTimerRef.current); setVoiceBlocked(true); maybeAutoListen(); }
+          };
+          ss.speak(u);
+        });
+        setSpeaking(true);
+        window.clearInterval(speakResumeTimerRef.current);
+        speakResumeTimerRef.current = window.setInterval(() => {
+          if (speakGenRef.current === gen) { try { ss.resume(); } catch { /* ignore */ } }
+        }, 4000);
+      }, 80);
+    };
+    if (!ss.getVoices().length) {
+      const onVoices = () => { ss.removeEventListener("voiceschanged", onVoices); if (speakGenRef.current === gen && pendingSpeakRef.current === text) queueSpeak(true); };
+      ss.addEventListener("voiceschanged", onVoices);
+      window.setTimeout(() => ss.removeEventListener("voiceschanged", onVoices), 3000);
     }
-    doSpeak();
+    queueSpeak(true);
   }, [info?.language]);
 
   /** Unlock mobile speech synthesis synchronously inside a tap/click gesture (call BEFORE any await). */
@@ -199,7 +260,13 @@ function ApplicantInterviewPage() {
     } catch { /* unsupported — text still shown */ }
   }
 
-  const stopSpeaking = () => { pendingSpeakRef.current = ""; if ("speechSynthesis" in window) window.speechSynthesis.cancel(); setSpeaking(false); };
+  const stopSpeaking = () => {
+    speakGenRef.current++; // invalidate any queued segments/timeouts from the current utterance
+    pendingSpeakRef.current = "";
+    window.clearInterval(speakResumeTimerRef.current);
+    if ("speechSynthesis" in window) { try { window.speechSynthesis.cancel(); } catch { /* ignore */ } }
+    setSpeaking(false);
+  };
 
   const startListening = useCallback(() => {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -231,6 +298,7 @@ function ApplicantInterviewPage() {
       rec.start(); setListening(true);
     } catch { setErr("Could not start the microphone listener. Please type your answer."); }
   }, [info?.language]);
+  useEffect(() => { startListeningRef.current = startListening; }, [startListening]);
 
   const stopListening = () => {
     const rec = recognitionRef.current;
@@ -283,6 +351,21 @@ function ApplicantInterviewPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase === "prepare"]);
 
+  // The interview screen mounts a NEW <video> element (self-view PiP) — the camera
+  // stream was attached to the prepare-screen element, so without this the PiP
+  // stays blank/"vanished". Re-attach the existing stream, or re-request devices.
+  useEffect(() => {
+    if (phase !== "interview") return;
+    if (streamRef.current) {
+      if (videoRef.current && videoRef.current.srcObject !== streamRef.current) {
+        videoRef.current.srcObject = streamRef.current;
+        videoRef.current.play().catch(() => null);
+      }
+    } else {
+      void checkDevices();
+    }
+  }, [phase, checkDevices]);
+
   useEffect(() => () => {
     stopSpeaking(); stopListening();
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -310,9 +393,10 @@ function ApplicantInterviewPage() {
       const d = await api(`/api/applicant/${ref}/start`);
       // Behaviour prefs: dashboard defaults from server, overridden by this device's saved choices.
       {
-        let prefs: any = { autoSubmitVoice: true, autoSubmitPauseSec: 10, ttsEnabled: true, showTtsControls: true, ...(d.interviewSettings || {}) };
+        let prefs: any = { autoSubmitVoice: true, autoSubmitPauseSec: 10, voiceOnly: true, ttsEnabled: true, showTtsControls: true, ...(d.interviewSettings || {}) };
         try { const raw = localStorage.getItem("fcaiInterviewPrefs"); if (raw) prefs = { ...prefs, ...JSON.parse(raw) }; } catch { /* defaults */ }
         setAutoSubmit(prefs.autoSubmitVoice !== false); autoRef.current = prefs.autoSubmitVoice !== false;
+        const vo = prefs.voiceOnly !== false; setVoiceOnly(vo); voiceOnlyRef.current = vo;
         const pauseSec = Math.min(30, Math.max(3, Number(prefs.autoSubmitPauseSec) || 10));
         setAutoPauseSec(pauseSec); autoPauseMsRef.current = pauseSec * 1000;
         setTtsEnabled(prefs.ttsEnabled !== false); ttsRef.current = prefs.ttsEnabled !== false;
@@ -441,6 +525,9 @@ function ApplicantInterviewPage() {
 
   const progressPct = total ? Math.round(((answered) / total) * 100) : 0;
   const sttSupported = useMemo(() => typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition), []);
+  // Voice-only mode hides the typed answer box — except on browsers that cannot hear
+  // speech at all (e.g. iPhone Safari), where typing must remain available.
+  const showTextBox = !voiceOnly || !sttSupported;
 
   return (
     <main className="min-h-[100dvh] bg-gradient-to-b from-brand-900 via-brand-800 to-slate-900 px-3 py-4 sm:px-4 sm:py-6">
@@ -505,6 +592,7 @@ function ApplicantInterviewPage() {
                 <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Camera preview {recording ? "· ● Recording" : ""}</p>
                 <video ref={videoRef} autoPlay muted playsInline className="aspect-video w-full rounded-xl bg-slate-900 object-cover" />
                 <p className="mt-1 text-xs">{camOn ? "✅ Camera working" : "⚠️ Camera not available (you can continue without video)"}</p>
+                {!camOn && <button type="button" onClick={() => void checkDevices()} className="mt-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">🔄 Retry camera &amp; microphone</button>}
               </div>
               <div>
                 <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Microphone test — speak now</p>
@@ -545,7 +633,10 @@ function ApplicantInterviewPage() {
                 </div>
                 <span className="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-3 py-1 text-xs font-semibold">Q {(currentQ?.order || answered + 1)} of {total}</span>
               </div>
-              <video ref={videoRef} autoPlay muted playsInline className="absolute bottom-3 right-3 aspect-video w-24 rounded-lg border-2 border-white/40 object-cover shadow-lg sm:right-4 sm:w-36" />
+              <div className="absolute bottom-3 right-3 aspect-video w-24 sm:right-4 sm:w-36">
+                <video ref={videoRef} autoPlay muted playsInline className="h-full w-full rounded-lg border-2 border-white/40 object-cover shadow-lg" />
+                {!camOn && <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/70 text-[11px] font-semibold text-white">Camera off</span>}
+              </div>
             </div>
 
             <div className="px-4 pb-5 sm:px-6 sm:pb-6">
@@ -566,18 +657,26 @@ function ApplicantInterviewPage() {
                 </div>
               )}
 
-              <label className="mt-4 block">
-                <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Your answer {sttSupported ? "(speak or type)" : "(type your answer — this browser can't hear speech; Sarah's voice still speaks the questions)"}</span>
-                <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={5} placeholder="Type your answer here, or press the microphone button and speak…"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-base outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 sm:text-sm" />
-              </label>
+              {showTextBox ? (
+                <label className="mt-4 block">
+                  <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Your answer {sttSupported ? "(speak or type)" : "(type your answer — this browser can't hear speech; Sarah's voice still speaks the questions)"}</span>
+                  <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={5} placeholder={sttSupported ? "Type your answer here, or press the microphone button and speak…" : "Type your answer here…"}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-base outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 sm:text-sm" />
+                </label>
+              ) : (
+                <div className="mt-4 rounded-lg bg-slate-50 px-3 py-2.5 text-sm text-slate-600">
+                  🎙️ <strong>Voice only:</strong> just speak your answer — the microphone opens automatically after Sarah finishes, and your answer sends after your pause. {draft.trim() ? <span className="mt-1 block rounded bg-white px-2 py-1 text-slate-700">“{draft}”</span> : null}
+                </div>
+              )}
 
               <div className="sticky bottom-2 z-20 mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-lg backdrop-blur sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:backdrop-blur-none">
                 {listening ? (
                   <button onClick={stopListening} className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-base font-bold text-white hover:bg-red-500 sm:flex-none sm:text-sm">⏹ Stop listening</button>
-                ) : (
+                ) : voiceOnly && sttSupported && autoSubmit ? (
+                  <span className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-lg bg-brand-50 px-4 py-2.5 text-base font-semibold text-brand-700 sm:flex-none sm:text-sm">🎙️ {speaking ? "Sarah is speaking…" : "Mic opens automatically…"}</span>
+                ) : (!voiceOnly || !autoSubmit) && sttSupported ? (
                   <button onClick={startListening} disabled={busy} className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-base font-bold text-white hover:bg-brand-500 disabled:opacity-50 sm:flex-none sm:text-sm">🎙️ Answer by voice</button>
-                )}
+                ) : null}
                 <button onClick={() => submitAnswer()} disabled={busy || !draft.trim()} className="inline-flex min-h-[48px] flex-1 items-center justify-center rounded-lg bg-emerald-600 px-5 py-2.5 text-base font-bold text-white hover:bg-emerald-500 disabled:opacity-40 sm:flex-none sm:text-sm">
                   {busy ? "Sarah is evaluating…" : "Submit answer →"}
                 </button>
@@ -590,10 +689,6 @@ function ApplicantInterviewPage() {
                 )}
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                <label className="flex cursor-pointer items-center gap-2 font-medium">
-                  <input type="checkbox" checked={autoSubmit} onChange={e => { const v = e.target.checked; setAutoSubmit(v); autoRef.current = v; savePrefs({ autoSubmitVoice: v }); if (v) { lastSpeechAtRef.current = Date.now(); scheduleAutoSubmit(); } else clearAutoWait(); }} className="h-4 w-4" />
-                  Auto-send when I finish speaking {autoSubmit ? `(on — after about ${autoPauseSec}s pause)` : "(off — tap Submit yourself)"}
-                </label>
                 {showTtsControls && (
                   <label className="flex cursor-pointer items-center gap-2 font-medium">
                     <input type="checkbox" checked={ttsEnabled} onChange={e => { const v = e.target.checked; setTtsEnabled(v); ttsRef.current = v; if (!v) stopSpeaking(); savePrefs({ ttsEnabled: v }); }} className="h-4 w-4" />
@@ -601,7 +696,7 @@ function ApplicantInterviewPage() {
                   </label>
                 )}
               </div>
-              <p className="mt-2 text-xs text-slate-400">{recording ? "● Recording in progress (consented)" : consent ? "Recording will start shortly" : "No recording (consent not given) — answers are still submitted."} · Voice in Chrome/Edge works best; typing always works. {autoSubmit ? `Take your time: Sarah waits for a full ${autoPauseSec}-second pause (even between words) before sending — just finish speaking and pause, and your answer sends automatically. Tap Submit any time to send sooner.` : ""}</p>
+              <p className="mt-2 text-xs text-slate-400">{recording ? "● Recording in progress (consented)" : consent ? "Recording will start shortly" : "No recording (consent not given) — answers are still submitted."} · Voice in Chrome/Edge works best{showTextBox ? "; typing always works" : ""}. {autoSubmit ? `Take your time: Sarah waits for a full ${autoPauseSec}-second pause (even between words) before sending — just finish speaking and pause, and your answer sends automatically. Tap Submit any time to send sooner.` : "Tap Submit when you have finished speaking."} {voiceBlocked && <span className="font-semibold text-amber-600">Sarah’s voice couldn’t start on this device — turn your sound up and tap “Hear Sarah again” (Chrome/Edge recommended). You can still read the question above.</span>}</p>
 
               {transcript.length > 0 && (
                 <details className="mt-4 rounded-xl border border-slate-200 p-4 text-sm">
@@ -611,7 +706,7 @@ function ApplicantInterviewPage() {
                   </ol>
                 </details>
               )}
-              <button onClick={endNow} disabled={busy} className="mt-4 text-sm font-semibold text-red-600 hover:underline disabled:opacity-50">End interview now</button>
+              <button onClick={endNow} disabled={busy} className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-5 py-2.5 text-base font-bold text-white shadow hover:bg-red-500 disabled:opacity-50 sm:w-auto sm:text-sm">End interview now</button>
             </div>
           </section>
         )}
