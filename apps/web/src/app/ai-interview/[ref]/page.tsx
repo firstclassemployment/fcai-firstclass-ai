@@ -61,6 +61,7 @@ function ApplicantInterviewPage() {
   // here and are uploaded per-answer as parts; the server appends them in order
   // into a single video file (byte-identical to recording the whole interview at once).
   const pendingRef = useRef<Blob[]>([]);
+  const recordMimeRef = useRef("video/webm");
   const partIndexRef = useRef(0);
   const flushChainRef = useRef<Promise<void>>(Promise.resolve());
   const [recording, setRecording] = useState(false);
@@ -70,6 +71,9 @@ function ApplicantInterviewPage() {
   const [autoSubmit, setAutoSubmit] = useState(true);
   const [voiceOnly, setVoiceOnly] = useState(true);
   const voiceOnlyRef = useRef(true);
+  const [sttFailed, setSttFailed] = useState(false);
+  const sttFailedRef = useRef(false);
+  const [deviceIssue, setDeviceIssue] = useState("");
   const phaseRef = useRef<Phase>("verify");
   const startListeningRef = useRef<(() => void) | null>(null);
   const [autoPauseSec, setAutoPauseSec] = useState(10);
@@ -139,11 +143,11 @@ function ApplicantInterviewPage() {
    * Called from Sarah's utterance end/error and when her voice is disabled.
    */
   function maybeAutoListen() {
-    if (!voiceOnlyRef.current || !autoRef.current || busyRef.current || phaseRef.current !== "interview" || !currentQRef.current) return;
+    if (!voiceOnlyRef.current || !autoRef.current || sttFailedRef.current || busyRef.current || phaseRef.current !== "interview" || !currentQRef.current) return;
     const cb = startListeningRef.current;
     if (!cb) return;
     window.setTimeout(() => {
-      if (!voiceOnlyRef.current || !autoRef.current || busyRef.current || phaseRef.current !== "interview") return;
+      if (!voiceOnlyRef.current || !autoRef.current || sttFailedRef.current || busyRef.current || phaseRef.current !== "interview") return;
       if (recognitionRef.current) return; // already listening
       cb();
     }, 350);
@@ -213,8 +217,17 @@ function ApplicantInterviewPage() {
       window.setTimeout(() => {
         if (speakGenRef.current !== gen || !ttsRef.current) return;
         const voice = pickVoice(useVoice);
-        segments.forEach((seg, i) => {
-          const u = new SpeechSynthesisUtterance(seg);
+        // CHAINED playback (one segment at a time, next starts on end): Chrome
+        // Android drops/pauses utterances queued en masse, chaining is reliable.
+        const playFrom = (idx: number) => {
+          if (speakGenRef.current !== gen || !ttsRef.current) return;
+          if (idx >= segments.length) {
+            setSpeaking(false);
+            window.clearInterval(speakResumeTimerRef.current);
+            maybeAutoListen();
+            return;
+          }
+          const u = new SpeechSynthesisUtterance(segments[idx]);
           u.lang = lang; u.rate = 0.96; u.pitch = 1.05;
           if (voice) u.voice = voice;
           u.onstart = () => {
@@ -222,23 +235,19 @@ function ApplicantInterviewPage() {
             setSpeaking(true); setVoiceBlocked(false);
             if (pendingSpeakRef.current === text) pendingSpeakRef.current = "";
           };
-          u.onend = () => {
-            if (speakGenRef.current !== gen) return;
-            if (i === segments.length - 1) {
-              setSpeaking(false);
-              window.clearInterval(speakResumeTimerRef.current);
-              maybeAutoListen();
-            }
-          };
+          u.onend = () => { if (speakGenRef.current === gen) playFrom(idx + 1); };
           u.onerror = (e: any) => {
             if (speakGenRef.current !== gen) return;
             const errName = e?.error || "";
             if (errName === "canceled" || errName === "interrupted") return;
             if (!retried && useVoice) { retried = true; window.setTimeout(() => queueSpeak(false), 200); return; }
-            if (i === segments.length - 1) { setSpeaking(false); window.clearInterval(speakResumeTimerRef.current); setVoiceBlocked(true); maybeAutoListen(); }
+            if (idx < segments.length - 1) { playFrom(idx + 1); return; }
+            setSpeaking(false); window.clearInterval(speakResumeTimerRef.current); setVoiceBlocked(true); maybeAutoListen();
           };
           ss.speak(u);
-        });
+          try { ss.resume(); } catch { /* ignore — resume AFTER speak un-sticks Chrome's paused state */ }
+        };
+        playFrom(0);
         setSpeaking(true);
         window.clearInterval(speakResumeTimerRef.current);
         speakResumeTimerRef.current = window.setInterval(() => {
@@ -298,7 +307,16 @@ function ApplicantInterviewPage() {
         // Ignore ends caused by OUR stopListening()/submit (recognitionRef already detached there)
         if (recognitionRef.current === rec) scheduleAutoSubmit();
       };
-      rec.onerror = () => setListening(false);
+      rec.onerror = (e: any) => {
+        setListening(false);
+        const errName = e?.error || "";
+        // If speech recognition itself is unavailable/blocked on this device/network,
+        // fall back to the typed answer box automatically (never strand the applicant).
+        if (["network", "service-not-allowed", "not-allowed", "audio-capture", "language-not-supported"].includes(errName)) {
+          sttFailedRef.current = true;
+          setSttFailed(true);
+        }
+      };
       recognitionRef.current = rec;
       rec.start(); setListening(true);
     } catch { setErr("Could not start the microphone listener. Please type your answer."); }
@@ -323,9 +341,22 @@ function ApplicantInterviewPage() {
   }
 
   const checkDevices = useCallback(async () => {
-    setErr("");
+    setErr(""); setDeviceIssue("");
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        setDeviceIssue("unsupported");
+        setErr("Camera/microphone is not available in this browser or page. Open the interview link in Chrome (Android) or Safari (iPhone) over https — inside WhatsApp/Facebook in-app browsers camera and microphone are blocked.");
+        setCamOn(false); setMicOn(false);
+        return;
+      }
+      // Front (selfie) camera first on phones; fall back to any camera.
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: true });
+      } catch (e1: any) {
+        if (e1?.name === "NotAllowedError" || e1?.name === "SecurityError") throw e1;
+        stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+      }
       streamRef.current = stream;
       if (videoRef.current) { videoRef.current.srcObject = stream; await videoRef.current.play().catch(() => null); }
       setCamOn(true); setMicOn(true);
@@ -344,8 +375,21 @@ function ApplicantInterviewPage() {
         };
         tick();
       } catch {}
-    } catch {
-      setErr("Camera/microphone access was blocked. You can still continue with typed answers — allow permissions in your browser for the full experience.");
+    } catch (e: any) {
+      const name = e?.name || "";
+      if (name === "NotAllowedError" || name === "SecurityError") {
+        setDeviceIssue("blocked");
+        setErr("Camera/microphone permission was blocked. To allow it: tap the lock/tune icon in your browser address bar → Site settings → set Camera and Microphone to Allow — then tap Retry/on the button below. You can also continue and type answers.");
+      } else if (name === "NotFoundError" || name === "OverconstrainedError") {
+        setDeviceIssue("notfound");
+        setErr("No camera or microphone was found on this device. You can continue with typed answers.");
+      } else if (name === "NotReadableError") {
+        setDeviceIssue("busy");
+        setErr("Your camera/microphone is busy in another app or call. Close it, then tap Retry.");
+      } else {
+        setDeviceIssue("other");
+        setErr("Camera/microphone access was blocked. You can still continue with typed answers — allow permissions in your browser for the full experience.");
+      }
       setCamOn(false); setMicOn(false);
     }
   }, []);
@@ -430,7 +474,10 @@ function ApplicantInterviewPage() {
       pendingRef.current = [];
       partIndexRef.current = 0;
       flushChainRef.current = Promise.resolve();
-      const rec = new MediaRecorder(streamRef.current, { mimeType: MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus") ? "video/webm;codecs=vp9,opus" : "video/webm" });
+      // iPhone Safari only records MP4 — fall back through supported types instead of failing.
+      const mimeType = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8", "video/webm", "video/mp4"].find(m => MediaRecorder.isTypeSupported(m)) || "";
+      const rec = new MediaRecorder(streamRef.current, mimeType ? { mimeType } : undefined);
+      recordMimeRef.current = (rec.mimeType || mimeType || "video/webm").split(";")[0];
       rec.ondataavailable = e => { if (e.data.size) pendingRef.current.push(e.data); };
       recordingWantedRef.current = true;
       rec.start(2000); recorderRef.current = rec; setRecording(true);
@@ -470,10 +517,10 @@ function ApplicantInterviewPage() {
   async function uploadPendingParts(final: boolean): Promise<void> {
     const parts = pendingRef.current.splice(0, pendingRef.current.length);
     if (!parts.length) return;
-    const blob = new Blob(parts, { type: "video/webm" });
+    const blob = new Blob(parts, { type: recordMimeRef.current || "video/webm" });
     if (!blob.size) return;
     const fd = new FormData();
-    fd.append("file", blob, "interview-part.webm");
+    fd.append("file", blob, recordMimeRef.current.includes("mp4") ? "interview-part.mp4" : "interview-part.webm");
     fd.append("type", "VIDEO"); fd.append("consent", String(consent));
     fd.append("partIndex", String(partIndexRef.current));
     if (final) fd.append("final", "true");
@@ -576,9 +623,17 @@ function ApplicantInterviewPage() {
 
   const progressPct = total ? Math.round(((answered) / total) * 100) : 0;
   const sttSupported = useMemo(() => typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition), []);
+  const inAppBrowser = useMemo(() => {
+    if (typeof navigator === "undefined") return false;
+    const ua = navigator.userAgent || "";
+    return /FBAN|FBAV|Instagram|Twitter|Line\/|WhatsApp|MicroMessenger/i.test(ua)
+      || (/iPhone|iPad|iPod/i.test(ua) && !/Safari\//i.test(ua));
+  }, []);
   // Voice-only mode hides the typed answer box — except on browsers that cannot hear
-  // speech at all (e.g. iPhone Safari), where typing must remain available.
-  const showTextBox = !voiceOnly || !sttSupported;
+  // speech at all (e.g. iPhone Safari), or if recognition fails on this device/network,
+  // where typing must remain available.
+  const sttUsable = sttSupported && !sttFailed;
+  const showTextBox = !voiceOnly || !sttUsable;
 
   return (
     <main className="min-h-[100dvh] bg-gradient-to-b from-brand-900 via-brand-800 to-slate-900 px-3 py-4 sm:px-4 sm:py-6">
@@ -593,6 +648,12 @@ function ApplicantInterviewPage() {
           </div>
           <span className="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-3 py-1 font-mono text-[11px] sm:text-xs">{ref}</span>
         </header>
+
+        {inAppBrowser && (phase === "verify" || phase === "prepare") && (
+          <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <strong>Please open this link in your phone browser.</strong> You opened it inside another app (e.g. WhatsApp/Facebook), which blocks the camera, microphone and Sarah’s voice. Tap the ⋮ menu → <strong>Open in Chrome</strong> (Android) — or copy the link and open it in <strong>Safari</strong> (iPhone) — then allow camera &amp; microphone when asked.
+          </div>
+        )}
 
         {err && phase !== "error" && <div className="mb-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">{err}</div>}
 
@@ -638,12 +699,16 @@ function ApplicantInterviewPage() {
               <li>Find a quiet place, look at the camera, and keep your passport nearby.</li>
               {mode === "PRACTICE" && <li className="font-semibold text-brand-700">This is a <strong>practice</strong> interview: you will receive feedback after each answer.</li>}
             </ul>
+            <button type="button" onClick={() => { unlockSpeech(); speak(`Hello ${info.applicantName}, I am Sarah, your AI interviewer. Please allow the camera and microphone, then tap begin when you are ready.`); }} className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-brand-600 bg-brand-50 px-4 py-2.5 text-base font-bold text-brand-700 hover:bg-brand-100 sm:text-sm">
+              🔊 Test Sarah’s voice
+            </button>
+            {voiceBlocked && <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Sarah’s voice couldn’t start on this device — turn your sound up (check the silent switch on iPhone), allow sound/media in your browser, and try again in Chrome/Safari.</p>}
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <div>
                 <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Camera preview {recording ? "· ● Recording" : ""}</p>
                 <video ref={videoRef} autoPlay muted playsInline className="aspect-video w-full rounded-xl bg-slate-900 object-cover" />
                 <p className="mt-1 text-xs">{camOn ? "✅ Camera working" : "⚠️ Camera not available (you can continue without video)"}</p>
-                {!camOn && <button type="button" onClick={() => void checkDevices()} className="mt-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">🔄 Retry camera &amp; microphone</button>}
+                {!camOn && <button type="button" onClick={() => void checkDevices()} className="mt-1.5 min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">{deviceIssue === "blocked" ? "🔄 I’ve allowed it — tap to retry" : "🎥 Allow camera & microphone"}</button>}
               </div>
               <div>
                 <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Microphone test — speak now</p>
@@ -769,8 +834,8 @@ function ApplicantInterviewPage() {
 
               {showTextBox ? (
                 <label className="mt-4 block">
-                  <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Your answer {sttSupported ? "(speak or type)" : "(type your answer — this browser can't hear speech; Sarah's voice still speaks the questions)"}</span>
-                  <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={5} placeholder={sttSupported ? "Type your answer here, or press the microphone button and speak…" : "Type your answer here…"}
+                  <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Your answer {sttUsable ? "(speak or type)" : "(type your answer — voice recognition isn't available here; Sarah's voice still speaks the questions)"}</span>
+                  <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={5} placeholder={sttUsable ? "Type your answer here, or press the microphone button and speak…" : "Type your answer here…"}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-base outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 sm:text-sm" />
                 </label>
               ) : (
@@ -782,9 +847,9 @@ function ApplicantInterviewPage() {
               <div className="sticky bottom-2 z-20 mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-lg backdrop-blur sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:backdrop-blur-none">
                 {listening ? (
                   <button onClick={stopListening} className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-base font-bold text-white hover:bg-red-500 sm:flex-none sm:text-sm">⏹ Stop listening</button>
-                ) : voiceOnly && sttSupported && autoSubmit ? (
+                ) : voiceOnly && sttUsable && autoSubmit ? (
                   <span className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-lg bg-brand-50 px-4 py-2.5 text-base font-semibold text-brand-700 sm:flex-none sm:text-sm">🎙️ {speaking ? "Sarah is speaking…" : "Mic opens automatically…"}</span>
-                ) : (!voiceOnly || !autoSubmit) && sttSupported ? (
+                ) : (!voiceOnly || !autoSubmit) && sttUsable ? (
                   <button onClick={startListening} disabled={busy} className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-base font-bold text-white hover:bg-brand-500 disabled:opacity-50 sm:flex-none sm:text-sm">🎙️ Answer by voice</button>
                 ) : null}
                 <button onClick={() => submitAnswer()} disabled={busy || !draft.trim()} className="inline-flex min-h-[48px] flex-1 items-center justify-center rounded-lg bg-emerald-600 px-5 py-2.5 text-base font-bold text-white hover:bg-emerald-500 disabled:opacity-40 sm:flex-none sm:text-sm">

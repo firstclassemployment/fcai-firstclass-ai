@@ -21,7 +21,7 @@ export async function GET(req: Request, ctx: { params: { id: string } }) {
         { status: 404 }
       );
     }
-    const ct = rec.type === "AUDIO" ? "audio/webm" : "video/webm";
+    const ct = rec.filePath.toLowerCase().endsWith(".mp4") ? "video/mp4" : rec.type === "AUDIO" ? "audio/webm" : "video/webm";
     const baseHeaders: Record<string, string> = {
       "Content-Type": ct,
       "Content-Disposition": `inline; filename="${path.basename(rec.filePath)}"`,

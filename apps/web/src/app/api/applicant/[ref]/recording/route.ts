@@ -31,7 +31,8 @@ export async function POST(req: Request, ctx: { params: { ref: string } }) {
 
     const partIndexRaw = form.get("partIndex");
     if (partIndexRaw !== null && partIndexRaw !== "") {
-      const singleName = `interview-${interview.reference.replace(/[^A-Za-z0-9-]/g, "")}.webm`;
+      const ext = /\.mp4$/i.test(file.name) ? "mp4" : "webm"; // iPhone Safari records MP4, Chrome WebM
+      const singleName = `interview-${interview.reference.replace(/[^A-Za-z0-9-]/g, "")}.${ext}`;
       const filePath = `recordings/${interview.reference}/${singleName}`;
       await appendFile(path.join(dir, singleName), bytes);
       const existing = await prisma.interviewRecording.findFirst({

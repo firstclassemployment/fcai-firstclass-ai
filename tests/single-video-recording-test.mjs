@@ -86,6 +86,32 @@ check("missing recording -> 404 JSON", missing.status === 404, `status=${missing
 const logo = await req("/api/branding/logo");
 check("branding logo endpoint responds sane (200 existing or 404 none)", logo.status === 200 || logo.status === 404, `status=${logo.status}`);
 
+// MP4 parts (iPhone Safari recording): single .mp4 file/row, served as video/mp4
+{
+  const app2 = await reqJ("/api/applicants", { method: "POST", body: { fullName: "Mp4 Video Temp", passportNumber: `M${stamp}`.slice(0, 9), applyingPosition: "Welder" } });
+  const iv2 = await reqJ("/api/interviews", { method: "POST", body: { applicantId: app2.j.data?.id, type: "EMBASSY_MOCK", mode: "ASSESSMENT" } });
+  const ref2 = iv2.j.data?.reference;
+  const tok2 = String(iv2.j.data?.link || "").split("token=")[1] || "";
+  const mp4parts = [Buffer.from("MP4-PART-ZERO-012345"), Buffer.from("MP4-PART-ONE-final!")];
+  let mp4Id = null; let sameMp4 = true;
+  for (let i = 0; i < mp4parts.length; i++) {
+    const fd2 = new FormData();
+    fd2.append("file", new Blob([mp4parts[i]], { type: "video/mp4" }), "interview-part.mp4");
+    fd2.append("type", "VIDEO"); fd2.append("consent", "true"); fd2.append("partIndex", String(i));
+    const r = await reqJ(`/api/applicant/${ref2}/recording`, { method: "POST", body: fd2, raw: true, headers: { "x-interview-token": tok2 } });
+    if (r.status !== 201) check(`mp4 part ${i} -> 201`, false, `status=${r.status}`);
+    if (!mp4Id) mp4Id = r.j.data?.id; else if (r.j.data?.id !== mp4Id) sameMp4 = false;
+  }
+  check("mp4 parts appended to same row", !!mp4Id && sameMp4, `id=${mp4Id}`);
+  const d2 = (await reqJ(`/api/interviews/${iv2.j.data?.id || iv2.j.data?.interview?.id}`)).j.data || {};
+  check("mp4 single .mp4 file", (d2.recordings?.length || 0) === 1 && String(d2.recordings?.[0]?.filePath || "").endsWith(".mp4"), `path=${d2.recordings?.[0]?.filePath}`);
+  const playMp4 = await req(`/api/recordings/${mp4Id}`);
+  check("mp4 playback served as video/mp4, bytes exact", playMp4.status === 200 && (playMp4.res.headers.get("content-type") || "").includes("video/mp4") && playMp4.buf.equals(Buffer.concat(mp4parts)),
+    `status=${playMp4.status} ct=${playMp4.res.headers.get("content-type")}`);
+  await reqJ(`/api/interviews/${iv2.j.data?.id || iv2.j.data?.interview?.id}`, { method: "DELETE" });
+  await reqJ(`/api/applicants/${app2.j.data?.id}`, { method: "DELETE" });
+}
+
 // Cleanup: delete interview (unlinks files) + applicant
 await reqJ(`/api/interviews/${interviewId}`, { method: "DELETE" });
 const gone = await req(`/api/recordings/${recId}`);
