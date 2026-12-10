@@ -1,4 +1,5 @@
 import { prisma } from "../prisma";
+import { storagePath, storageCandidates } from "../storage";
 import { mkdir, writeFile, rm, readFile } from "fs/promises";
 import path from "path";
 
@@ -13,7 +14,7 @@ const EXT_MIME: Record<string, string> = {
 };
 
 function brandingDir(): string {
-  return path.join(process.cwd(), process.env.STORAGE_LOCAL_PATH || "./uploads", "branding");
+  return storagePath("branding"); // persistent (outside the deployed app folder)
 }
 
 export async function getBrandingLogoMeta(): Promise<{ fileName: string; mime: string; updatedAt: string } | null> {
@@ -51,19 +52,19 @@ export async function saveBrandingLogo(file: File): Promise<{ fileName: string; 
 
 export async function removeBrandingLogo(): Promise<void> {
   const meta = await getBrandingLogoMeta();
-  if (meta) await rm(path.join(brandingDir(), path.basename(meta.fileName)), { force: true }).catch(() => null);
+  if (meta) for (const c of storageCandidates("branding", path.basename(meta.fileName))) await rm(c, { force: true }).catch(() => null);
   await prisma.systemSetting.delete({ where: { key: "brandingLogo" } }).catch(() => null);
 }
 
 export async function readBrandingLogo(): Promise<{ buffer: Buffer; mime: string } | null> {
   const meta = await getBrandingLogoMeta();
   if (!meta) return null;
-  const fullPath = path.join(brandingDir(), path.basename(meta.fileName));
-  try {
-    const buffer = await readFile(fullPath);
-    return { buffer, mime: meta.mime };
-  } catch (e) {
-    console.error(`[branding] FAILED to read logo at ${fullPath} (cwd=${process.cwd()} storage=${process.env.STORAGE_LOCAL_PATH}):`, e instanceof Error ? e.message : e);
-    return null;
+  for (const fullPath of storageCandidates("branding", path.basename(meta.fileName))) {
+    try {
+      const buffer = await readFile(fullPath);
+      return { buffer, mime: meta.mime };
+    } catch { /* try next candidate */ }
   }
+  console.error(`[branding] FAILED to read logo (tried ${storageCandidates("branding", path.basename(meta.fileName)).join(", ")})`);
+  return null;
 }

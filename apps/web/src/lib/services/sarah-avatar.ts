@@ -1,4 +1,5 @@
 import { prisma } from "../prisma";
+import { storagePath, storageCandidates } from "../storage";
 import { mkdir, writeFile, rm, readFile } from "fs/promises";
 import path from "path";
 
@@ -13,7 +14,7 @@ const EXT_MIME: Record<string, string> = {
 };
 
 function avatarDir(): string {
-  return path.join(process.cwd(), process.env.STORAGE_LOCAL_PATH || "./uploads", "branding");
+  return storagePath("branding"); // persistent (outside the deployed app folder)
 }
 
 export async function getSarahAvatarMeta(): Promise<{ fileName: string; mime: string; updatedAt: string } | null> {
@@ -49,18 +50,19 @@ export async function saveSarahAvatar(file: File): Promise<{ fileName: string; m
 
 export async function removeSarahAvatar(): Promise<void> {
   const meta = await getSarahAvatarMeta();
-  if (meta) await rm(path.join(avatarDir(), path.basename(meta.fileName)), { force: true }).catch(() => null);
+  if (meta) for (const c of storageCandidates("branding", path.basename(meta.fileName))) await rm(c, { force: true }).catch(() => null);
   await prisma.systemSetting.delete({ where: { key: "sarahAvatar" } }).catch(() => null);
 }
 
 export async function readSarahAvatar(): Promise<{ buffer: Buffer; mime: string } | null> {
   const meta = await getSarahAvatarMeta();
   if (!meta) return null;
-  try {
-    const buffer = await readFile(path.join(avatarDir(), path.basename(meta.fileName)));
-    return { buffer, mime: meta.mime };
-  } catch (e) {
-    console.error(`[sarah-avatar] FAILED to read avatar:`, e);
-    return null;
+  for (const fullPath of storageCandidates("branding", path.basename(meta.fileName))) {
+    try {
+      const buffer = await readFile(fullPath);
+      return { buffer, mime: meta.mime };
+    } catch { /* try next candidate */ }
   }
+  console.error(`[sarah-avatar] FAILED to read avatar (tried ${storageCandidates("branding", path.basename(meta.fileName)).join(", ")})`);
+  return null;
 }

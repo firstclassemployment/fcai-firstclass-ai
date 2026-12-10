@@ -53,9 +53,11 @@ export async function DELETE(_r: Request, ctx: { params: { id: string } }) {
     // Best-effort: remove private recording files (DB rows cascade with the interview)
     try {
       const { unlink } = await import("fs/promises");
-      const pathMod = await import("path");
+      const { storageCandidates } = await import("@/lib/storage");
       for (const r of interview.recordings || []) {
-        await unlink(pathMod.join(process.cwd(), process.env.STORAGE_LOCAL_PATH || "./uploads", r.filePath)).catch(() => null);
+        for (const full of storageCandidates(...r.filePath.split("/"))) {
+          await unlink(full).catch(() => null);
+        }
       }
     } catch { /* files may already be gone */ }
     await audit(u.id, "DELETE_INTERVIEW", "Interview", ctx.params.id, interview.reference);

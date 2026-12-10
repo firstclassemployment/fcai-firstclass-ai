@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { apiGet, apiPost, apiPut, apiDelete, fmtDate, parseList, prettyStatus } from "@/lib/client";
@@ -31,6 +31,10 @@ export default function InterviewDetailPage() {
   const [editQText, setEditQText] = useState("");
   const [editingRespId, setEditingRespId] = useState("");
   const [editAnswerText, setEditAnswerText] = useState("");
+  // Single-video player: current part index (older interviews have per-answer parts; new ones are a single file)
+  const [activeRecIdx, setActiveRecIdx] = useState(0);
+  const [recErrorId, setRecErrorId] = useState("");
+  const videoRef = useRef<HTMLVideoElement>(null);
 
   const load = useCallback(async () => {
     try {
@@ -117,6 +121,9 @@ export default function InterviewDetailPage() {
 
   const responsesByOrder = new Map<number, any>((it.responses || []).map((r: any) => [r.order, r]));
   const evalByResponse = new Map<string, any>((it.evaluations || []).map((e: any) => [e.responseId, e]));
+  const recordings = [...(it.recordings || [])].sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  const recIdx = Math.min(activeRecIdx, Math.max(0, recordings.length - 1));
+  const activeRec = recordings[recIdx] || null;
 
   return (
     <div>
@@ -185,20 +192,59 @@ export default function InterviewDetailPage() {
           </Card>
           <div className="space-y-6">
             <Card className="p-6">
-              <h3 className="mb-3 font-bold text-brand-900">Recordings (private)</h3>
-              {(it.recordings || []).length === 0 ? <p className="text-sm text-slate-400">No recordings uploaded. Consent-gated browser recording appears here after an interview.</p> : (
-                <ul className="space-y-3 text-sm">
-                  {it.recordings.map((r: any) => (
-                    <li key={r.id} className="border-b pb-3 last:border-0">
-                      <span className="font-medium">{r.type} · {fmtDate(r.createdAt)}</span>
-                      <span className="block text-xs text-slate-400">Consent: {r.consentGiven ? "Yes" : "No"} · {r.sizeBytes ? `${Math.round(r.sizeBytes / 1024)} KB` : ""}</span>
-                      <span className="mt-1 flex flex-wrap items-center gap-2">
-                        <a className="text-sm font-semibold text-brand-700 hover:underline" href={`/api/recordings/${r.id}`}>▶ Play / download (staff only)</a>
-                        <button className={btnDanger + " px-2.5 py-1 text-xs"} disabled={busyId === r.id} onClick={() => deleteRecording(r)}>{busyId === r.id ? "Deleting…" : "🗑️ Delete recording"}</button>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
+              <h3 className="mb-1 font-bold text-brand-900">Interview video (private)</h3>
+              {recordings.length === 0 ? <p className="text-sm text-slate-400">No recording uploaded. Consent-gated browser recording appears here after an interview — as one video for the whole interview.</p> : (
+                <div>
+                  <p className="mb-2 text-xs text-slate-500">
+                    {recordings.length > 1
+                      ? <>One video, recorded in {recordings.length} parts (older per-answer recording) — plays through automatically. Now recording as a single file.</>
+                      : <>One video for the whole interview · {fmtDate(activeRec.createdAt)} · Consent: {activeRec.consentGiven ? "Yes" : "No"}{activeRec.sizeBytes ? ` · ${Math.round(activeRec.sizeBytes / 1024)} KB` : ""}</>}
+                  </p>
+                  {activeRec && (
+                    <>
+                      <video
+                        key={activeRec.id}
+                        ref={videoRef}
+                        controls
+                        preload="metadata"
+                        playsInline
+                        src={`/api/recordings/${activeRec.id}`}
+                        onError={() => setRecErrorId(activeRec.id)}
+                        onEnded={() => {
+                          if (recIdx < recordings.length - 1) {
+                            setActiveRecIdx(recIdx + 1); setRecErrorId("");
+                            setTimeout(() => videoRef.current?.play().catch(() => null), 80);
+                          }
+                        }}
+                        className="w-full rounded-xl bg-black"
+                      />
+                      {recErrorId === activeRec.id && (
+                        <div className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                          ⚠️ This part could not be played — its file is not available on the server (recordings saved before persistent storage was enabled were lost on redeploy). Try <a className="font-semibold underline" href={`/api/recordings/${activeRec.id}`}>downloading it</a> to confirm, or delete the entry below. New interviews store one persistent video file and play normally.
+                        </div>
+                      )}
+                      <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+                        <span className="text-xs font-semibold text-slate-500">{recordings.length > 1 ? `Part ${recIdx + 1} of ${recordings.length}` : activeRec.type}</span>
+                        <a className="font-semibold text-brand-700 hover:underline" href={`/api/recordings/${activeRec.id}`} download>⬇ Download video</a>
+                        <button className={btnDanger + " px-2.5 py-1 text-xs"} disabled={busyId === activeRec.id} onClick={() => deleteRecording(activeRec)}>{busyId === activeRec.id ? "Deleting…" : "🗑️ Delete recording"}</button>
+                      </div>
+                      {recordings.length > 1 && (
+                        <details className="mt-3 text-sm">
+                          <summary className="cursor-pointer font-semibold text-slate-600">Recording parts ({recordings.length})</summary>
+                          <ul className="mt-2 space-y-1.5">
+                            {recordings.map((r: any, i: number) => (
+                              <li key={r.id} className={`flex flex-wrap items-center gap-2 rounded px-2 py-1 ${i === recIdx ? "bg-brand-50" : ""}`}>
+                                <span className="min-w-0 flex-1 text-xs text-slate-600">Part {i + 1} · {fmtDate(r.createdAt)} · {r.sizeBytes ? `${Math.round(r.sizeBytes / 1024)} KB` : ""}</span>
+                                <button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => { setActiveRecIdx(i); setRecErrorId(""); }}>▶ Play part</button>
+                                <button className={btnDanger + " px-2.5 py-1 text-xs"} disabled={busyId === r.id} onClick={() => deleteRecording(r)}>{busyId === r.id ? "Deleting…" : "🗑️ Delete"}</button>
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
+                    </>
+                  )}
+                </div>
               )}
             </Card>
             <Card className="p-6">

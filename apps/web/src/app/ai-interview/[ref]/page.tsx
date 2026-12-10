@@ -52,7 +52,12 @@ function ApplicantInterviewPage() {
   const [mode, setMode] = useState("ASSESSMENT");
   const recognitionRef = useRef<any>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
+  // ONE continuous recording for the whole interview: dataavailable slices queue
+  // here and are uploaded per-answer as parts; the server appends them in order
+  // into a single video file (byte-identical to recording the whole interview at once).
+  const pendingRef = useRef<Blob[]>([]);
+  const partIndexRef = useRef(0);
+  const flushChainRef = useRef<Promise<void>>(Promise.resolve());
   const [recording, setRecording] = useState(false);
   const [overall, setOverall] = useState<number | null>(null);
   // Interview behaviour prefs (server dashboard defaults + this-device overrides):
@@ -244,9 +249,11 @@ function ApplicantInterviewPage() {
   function startRecordingIfConsented() {
     if (!consent || !streamRef.current) return;
     try {
-      chunksRef.current = [];
+      pendingRef.current = [];
+      partIndexRef.current = 0;
+      flushChainRef.current = Promise.resolve();
       const rec = new MediaRecorder(streamRef.current, { mimeType: MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus") ? "video/webm;codecs=vp9,opus" : "video/webm" });
-      rec.ondataavailable = e => { if (e.data.size) chunksRef.current.push(e.data); };
+      rec.ondataavailable = e => { if (e.data.size) pendingRef.current.push(e.data); };
       recordingWantedRef.current = true;
       rec.start(2000); recorderRef.current = rec; setRecording(true);
     } catch { recordingWantedRef.current = false; setRecording(false); }
@@ -280,28 +287,30 @@ function ApplicantInterviewPage() {
     setBusy(false);
   }
 
-  async function flushRecordingChunk(): Promise<void> {
-    const rec = recorderRef.current;
-    if (!rec || rec.state === "inactive") return;
+  async function uploadPendingParts(final: boolean): Promise<void> {
+    const parts = pendingRef.current.splice(0, pendingRef.current.length);
+    if (!parts.length) return;
+    const blob = new Blob(parts, { type: "video/webm" });
+    if (!blob.size) return;
+    const fd = new FormData();
+    fd.append("file", blob, "interview-part.webm");
+    fd.append("type", "VIDEO"); fd.append("consent", String(consent));
+    fd.append("partIndex", String(partIndexRef.current));
+    if (final) fd.append("final", "true");
     try {
-      const blob: Blob = await new Promise((resolve) => {
-        rec.ondataavailable = (e) => { if (e.data.size) chunksRef.current.push(e.data); };
-        rec.onstop = () => resolve(new Blob(chunksRef.current, { type: "video/webm" }));
-        rec.stop();
-      });
-      chunksRef.current = [];
-      if (blob.size) {
-        const fd = new FormData();
-        fd.append("file", blob, "interview-chunk.webm");
-        fd.append("type", "VIDEO"); fd.append("consent", String(consent));
-        await api(`/api/applicant/${ref}/recording`, fd, true);
-      }
-      if (recordingWantedRef.current && streamRef.current) {
-        const r2 = new MediaRecorder(streamRef.current, { mimeType: rec.mimeType || "video/webm" });
-        r2.ondataavailable = (e) => { if (e.data.size) chunksRef.current.push(e.data); };
-        r2.start(2000); recorderRef.current = r2;
-      }
-    } catch { /* chunk upload failure must not lose the interview */ }
+      await api(`/api/applicant/${ref}/recording`, fd, true);
+      partIndexRef.current++;
+    } catch (e) {
+      pendingRef.current.unshift(...parts); // keep the parts for the next flush/final upload
+      throw e;
+    }
+  }
+
+  /** Upload the slices recorded since the last answer — recorder keeps running (one continuous video). Serialised so parts always arrive in order. */
+  function flushRecordingChunk(): Promise<void> {
+    const run = async (): Promise<void> => { await uploadPendingParts(false).catch(() => null); };
+    flushChainRef.current = flushChainRef.current.then(run, run);
+    return flushChainRef.current;
   }
 
   async function submitAnswer(textOverride?: string) {
@@ -345,18 +354,15 @@ function ApplicantInterviewPage() {
   }
 
   async function uploadRecording(): Promise<void> {
+    recordingWantedRef.current = false;
     try {
+      await flushChainRef.current.catch(() => null); // earlier parts first, in order
       if (recorderRef.current && recorderRef.current.state !== "inactive") {
         await new Promise<void>(resolve => { recorderRef.current!.onstop = () => resolve(); recorderRef.current!.stop(); });
       }
-      const blob = new Blob(chunksRef.current, { type: "video/webm" });
-      if (!blob.size) return;
-      const fd = new FormData();
-      fd.append("file", blob, "interview.webm");
-      fd.append("type", "VIDEO"); fd.append("consent", String(consent));
-      await api(`/api/applicant/${ref}/recording`, fd, true);
-      setRecording(false);
+      await uploadPendingParts(true).catch(() => null); // final slices -> completes the single video file
     } catch { /* recording upload failure must not lose the interview */ }
+    setRecording(false);
   }
 
   async function finishInterviewBackground() {

@@ -41,7 +41,7 @@ docker compose up -d --build
 `DATABASE_URL="postgresql://user:pass@host:5432/fcai?schema=public"`, run `npx prisma migrate dev --name init`
 (or `db push` for a fresh DB), then `npm run db:seed`. The schema uses plain strings instead of enums precisely so it
 ports between SQLite and Postgres unchanged. Back up `dev.db` (SQLite) or a `pg_dump` (Postgres) on your normal schedule;
-`uploads/` (documents/recordings) must be backed up with the same retention as the DB.
+Private uploads (documents/recordings/logo/avatar) are stored under the persistent storage root (see `STORAGE_LOCAL_PATH` below — **outside** the deployed app folder, so git redeploys cannot wipe them; the old `./uploads` inside the app folder WAS wiped on every Hostinger redeploy, losing recordings/logo). Back up that storage folder with the same retention as the DB. Files uploaded before this change were lost on redeploy and must be re-uploaded/re-recorded.
 
 ### Environment variables (`apps/web/.env`)
 | Variable | Purpose / notes |
@@ -55,7 +55,7 @@ ports between SQLite and Postgres unchanged. Back up `dev.db` (SQLite) or a `pg_
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | Optional cloud reasoning provider. |
 | `SPEECH_TO_TEXT_API_KEY`, `TEXT_TO_SPEECH_API_KEY` | Reserved for hosted speech providers; blank = browser-native Web Speech (Chrome/Edge). |
 | `SMTP_HOST/PORT/USERNAME/PASSWORD` (+ `SMTP_FROM`) | Hostinger email defaults: `smtp.hostinger.com` : `587` (STARTTLS; or `465` SSL), username = full mailbox address, password = that mailbox's password, From = `First Class Employment <admin@firstclassemployment.com>`. Blank host = no email sending (links shown in admin UI for manual sending). Verify anytime with `node tests/hostinger-smtp-test.mjs` (reads `apps/web/.env`, sends a test mail to the mailbox itself). Ensure SPF/DKIM for the domain in Hostinger DNS to avoid spam folder placement. |
-| `STORAGE_PROVIDER`, `STORAGE_LOCAL_PATH` | `local` = private `./uploads` (default). Object storage (S3-compatible) fields are reserved: `STORAGE_ACCESS_KEY/SECRET_KEY/BUCKET`. |
+| `STORAGE_PROVIDER`, `STORAGE_LOCAL_PATH` | Private local storage. **Absolute path recommended on the server** (e.g. `/home/<user>/fcai-storage/uploads` in the Hostinger panel env). A relative value (default `./uploads`) is resolved under `<home>/fcai-storage/uploads` — outside the app folder so redeploys don't wipe it; reads fall back to the legacy app-dir `uploads/` for pre-change files. Object storage (S3-compatible) fields are reserved: `STORAGE_ACCESS_KEY/SECRET_KEY/BUCKET`. |
 | `WORDPRESS_API_KEY` | Shared secret for the JobApp.lk plugin (`X-FCAI-API-Key`). Rotate in `.env` **and** WordPress settings together. |
 | `INTERVIEW_TOKEN_TTL_HOURS`, `RECORDING_RETENTION_DAYS` | Link validity (default 72h). Retention is enforced operationally — purge old files per your policy. |
 

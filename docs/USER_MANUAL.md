@@ -46,7 +46,8 @@ Your sidebar only shows modules your role may use.
    positive/missing/incorrect points and suggestions. Correct any score, add a reviewer comment. Then set Staff
    Remarks + Result recommendation → **Save review**, or **Finalise review** (status REVIEWED).
    **Edit/delete on the interview detail page:** ✏️ edit a previously asked question’s wording or a recorded
-   answer; 🗑️ delete a recording (Play/download stays, staff-only), an answer (question stays, shown unanswered),
+   answer; the **Interview video** player shows one video for the whole interview (older interviews recorded
+   per-answer play through automatically as one video, part by part; 🗑️ delete a recording/part there), an answer (question stays, shown unanswered),
    or a question (its answer + evaluation go too, remaining questions renumber and the overall score/report are
    recalculated/cleared); edit Status/Result/Remarks/**Scheduled date**/**Assigned staff** → *Save details*;
    🗑️ *Delete interview* (header, or 🗑️ Delete in the Interviews list) permanently removes the interview with its
