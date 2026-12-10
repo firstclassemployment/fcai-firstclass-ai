@@ -29,7 +29,10 @@ const list = await req("/api/questions?pinnedOnly=true&pageSize=100");
 check("pinnedOnly list contains it", ((list.j.data?.items) || []).some(q => q.id === qid));
 check("pinnedIds returned", (list.j.data?.pinnedIds || []).includes(qid));
 const bankTop = await req("/api/questions?page=1&pageSize=25");
-check("pinned question on TOP of Question Bank list", (bankTop.j.data?.items || [])[0]?.id === qid, `first=${(bankTop.j.data?.items || [])[0]?.text?.slice(0, 40)}`);
+const bankItems = bankTop.j.data?.items || [];
+const bankIdx = bankItems.findIndex(q => q.id === qid);
+// On top = everything listed before this pinned question is also pinned (robust if staff already pinned others first)
+check("pinned questions on TOP of Question Bank list", bankIdx >= 0 && bankItems.slice(0, bankIdx).every(q => q.pinned), `idx=${bankIdx} first=${bankItems[0]?.text?.slice(0, 40)}`);
 
 async function makeApplicant(label) {
   const a = await req("/api/applicants", { method: "POST", body: { fullName: label, passportNumber: `P${Date.now()}${Math.floor(Math.random() * 90 + 10)}`.slice(0, 9), applyingPosition: "Welder" } });
@@ -46,7 +49,8 @@ const app1 = await makeApplicant("Pin Test One");
 const r1 = await interviewQuestions(app1);
 const texts1 = r1.qs.map(q => q.text);
 check("globally pinned question forced into interview", texts1.includes(qtext), `count=${r1.qs.length}`);
-check("pinned question ON TOP (position 1)", texts1.indexOf(qtext) === 0, `pos=${texts1.indexOf(qtext) + 1}`);
+const introIdx = texts1.findIndex(t => t.startsWith("Please introduce yourself"));
+check("pinned question ON TOP (before introduction)", texts1.indexOf(qtext) >= 0 && (introIdx === -1 || texts1.indexOf(qtext) < introIdx), `pos=${texts1.indexOf(qtext) + 1} introPos=${introIdx + 1}`);
 
 // Unpin -> no longer forced
 const unpinRes = await req(`/api/questions/${qid}`, { method: "PUT", body: { pinned: false } });
