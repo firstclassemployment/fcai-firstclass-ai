@@ -39,10 +39,14 @@ export default function UsersPage() {
     if (!confirm(`Deactivate ${user.fullName}? Their access will be revoked.`)) return;
     try { await apiDelete(`/api/users/${user.id}`); load(); } catch (e: any) { setErr(e.message); }
   }
+  async function deletePermanently(user: any) {
+    if (!confirm(`PERMANENTLY DELETE ${user.fullName} (${user.email})?\n\nThis inactive account and its details will be removed forever and cannot be recovered. Interview history is kept (staff name unlinked), and the deletion is recorded in the audit log.`)) return;
+    try { await apiDelete(`/api/users/${user.id}?hard=true`); setMsg(`Permanently deleted deactivated account ${user.email}.`); load(); } catch (e: any) { setErr(e.message); }
+  }
 
   return (
     <div>
-      <PageHeader title="Staff & Roles" subtitle="Super Administrator controls user creation, activation and module access. Passwords are hashed (bcrypt) — never stored in plaintext."
+      <PageHeader title="Staff & Roles" subtitle="Super Administrator controls user creation, activation, deactivation and permanent deletion of inactive accounts. Passwords are hashed (bcrypt) — never stored in plaintext."
         actions={<><SearchBar value={q} onChange={setQ} placeholder="Search staff…" /><button className={btnPrimary} onClick={() => { setEditing(null); setForm({ isActive: true }); setModal(true); }}>+ New Staff User</button></>} />
       <FormError msg={err} />
       {msg && <Alert tone="success">{msg}</Alert>}
@@ -61,7 +65,11 @@ export default function UsersPage() {
                   <td className="whitespace-nowrap px-4 py-3 text-right">
                     <button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => { setEditing(u); setForm({ fullName: u.fullName, email: u.email, roleId: u.roleId, isActive: u.isActive, password: "" }); setModal(true); }}>Edit</button>{" "}
                     <button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => toggle(u)}>{u.isActive ? "Deactivate" : "Activate"}</button>{" "}
-                    <button className={btnDanger} onClick={() => remove(u)}>Deactivate</button>
+                    {u.isActive ? (
+                      <button className={btnDanger} onClick={() => remove(u)}>Deactivate</button>
+                    ) : (
+                      <button className={btnDanger} onClick={() => deletePermanently(u)} title="Super Admin only: permanently delete this inactive account">Delete permanently</button>
+                    )}
                   </td>
                 </tr>
               ))}
