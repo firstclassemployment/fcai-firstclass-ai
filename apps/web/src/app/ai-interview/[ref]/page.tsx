@@ -138,24 +138,68 @@ function ApplicantInterviewPage() {
     return j.data;
   }, [token]);
 
+  const pendingSpeakRef = useRef("");
+
+  /**
+   * Sarah's voice. Mobile browsers are strict here:
+   * - iOS Safari only allows speech after a user gesture (tap) — beginInterview()
+   *   unlocks it synchronously on the "I am ready" tap via unlockSpeech().
+   * - Voices often load asynchronously on phones (getVoices() is empty at first):
+   *   if empty we speak immediately with the default voice AND retry on
+   *   `voiceschanged` so a proper voice is picked up as soon as it appears.
+   * - The applicant can always re-trigger speech with the Repeat/Hear buttons
+   *   (a tap = a gesture, so it works even if an earlier automatic utterance was blocked).
+   */
   const speak = useCallback((text: string) => {
     if (!ttsRef.current) return;
     if (!("speechSynthesis" in window) || !text) return;
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = LANG_CODES[info?.language] || "en-US";
-    u.rate = 1.0; u.pitch = 1.05;
-    const voices = window.speechSynthesis.getVoices();
-    const female = voices.find(v => v.lang.startsWith("en") && /female|zira|google us english|microsoft aria|samantha|karen/i.test(v.name))
-      || voices.find(v => v.lang.startsWith(u.lang.split("-")[0]));
-    if (female) u.voice = female;
-    u.onstart = () => setSpeaking(true);
-    u.onend = () => setSpeaking(false);
-    u.onerror = () => setSpeaking(false);
-    window.speechSynthesis.speak(u);
+    pendingSpeakRef.current = text;
+    const doSpeak = () => {
+      if (pendingSpeakRef.current !== text || !ttsRef.current) return;
+      try { window.speechSynthesis.resume(); } catch { /* ignore */ }
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = LANG_CODES[info?.language] || "en-US";
+      u.rate = 0.96; u.pitch = 1.05;
+      const voices = window.speechSynthesis.getVoices();
+      const langPrefix = u.lang.split("-")[0];
+      const voice = voices.find(v => v.lang?.toLowerCase().startsWith(langPrefix) && /female|zira|samantha|karen|aria/i.test(v.name))
+        || voices.find(v => v.lang?.toLowerCase().startsWith(langPrefix))
+        || voices.find(v => v.lang?.toLowerCase().startsWith("en") && /female|zira|google us english|microsoft aria|samantha|karen/i.test(v.name));
+      if (voice) u.voice = voice;
+      let started = false;
+      u.onstart = () => { started = true; if (pendingSpeakRef.current === text) pendingSpeakRef.current = ""; setSpeaking(true); };
+      u.onend = () => { if (pendingSpeakRef.current === text) pendingSpeakRef.current = ""; setSpeaking(false); };
+      u.onerror = () => { setSpeaking(false); };
+      window.speechSynthesis.speak(u);
+      setSpeaking(true);
+      // Watchdog: if speech never started (mobile paused/blocked state), nudge resume once.
+      window.setTimeout(() => {
+        if (!started && pendingSpeakRef.current === text && ttsRef.current) {
+          try { window.speechSynthesis.resume(); } catch { /* ignore */ }
+        }
+      }, 1200);
+    };
+    if (!window.speechSynthesis.getVoices().length) {
+      const onVoices = () => { window.speechSynthesis.removeEventListener("voiceschanged", onVoices); doSpeak(); };
+      window.speechSynthesis.addEventListener("voiceschanged", onVoices);
+      window.setTimeout(() => { window.speechSynthesis.removeEventListener("voiceschanged", onVoices); }, 3000);
+    }
+    doSpeak();
   }, [info?.language]);
 
-  const stopSpeaking = () => { if ("speechSynthesis" in window) window.speechSynthesis.cancel(); setSpeaking(false); };
+  /** Unlock mobile speech synthesis synchronously inside a tap/click gesture (call BEFORE any await). */
+  function unlockSpeech() {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+    try {
+      window.speechSynthesis.resume();
+      const u = new SpeechSynthesisUtterance("Welcome.");
+      u.volume = 0.01; u.lang = "en-US";
+      window.speechSynthesis.speak(u);
+    } catch { /* unsupported — text still shown */ }
+  }
+
+  const stopSpeaking = () => { pendingSpeakRef.current = ""; if ("speechSynthesis" in window) window.speechSynthesis.cancel(); setSpeaking(false); };
 
   const startListening = useCallback(() => {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -196,7 +240,7 @@ function ApplicantInterviewPage() {
   };
 
   async function verify(ev: React.FormEvent) {
-    ev.preventDefault(); setErr(""); setBusy(true);
+    ev.preventDefault(); unlockSpeech(); setErr(""); setBusy(true);
     try {
       const d = await api(`/api/applicant/${ref}/verify`, { passportNumber: passport });
       setInfo(d); setMode(d.mode || "ASSESSMENT"); setTotal(d.questionCount || 0);
@@ -260,6 +304,7 @@ function ApplicantInterviewPage() {
   }
 
   async function beginInterview() {
+    unlockSpeech(); // synchronous in the tap gesture — this is what allows Sarah's voice on mobile browsers
     setBusy(true); setErr("");
     try {
       const d = await api(`/api/applicant/${ref}/start`);
@@ -346,11 +391,15 @@ function ApplicantInterviewPage() {
 
   async function repeatQuestion() {
     setErr("");
+    // Speak the already-on-screen question IMMEDIATELY (still inside the tap gesture,
+    // so mobile browsers allow it), then refresh from the server and speak that too.
+    const local = sarahText || currentQ?.text || "";
+    if (local) speak(local);
     try {
       const d = await api(`/api/applicant/${ref}/repeat`);
       setSarahText(d.text);
       speak(d.text);
-    } catch (e: any) { setErr(e.message); }
+    } catch (e: any) { if (!local) setErr(e.message); }
   }
 
   async function uploadRecording(): Promise<void> {
@@ -394,23 +443,23 @@ function ApplicantInterviewPage() {
   const sttSupported = useMemo(() => typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition), []);
 
   return (
-    <main className="min-h-screen bg-gradient-to-b from-brand-900 via-brand-800 to-slate-900 px-4 py-6">
-      <div className="mx-auto max-w-3xl">
-        <header className="mb-5 flex items-center justify-between text-white">
-          <div className="flex items-center gap-3">
+    <main className="min-h-[100dvh] bg-gradient-to-b from-brand-900 via-brand-800 to-slate-900 px-3 py-4 sm:px-4 sm:py-6">
+      <div className="mx-auto w-full max-w-3xl">
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-2 text-white sm:mb-5">
+          <div className="flex min-w-0 items-center gap-3">
             <BrandLogo size={44} />
-            <div>
+            <div className="min-w-0">
               <p className="font-bold leading-tight">FCAI – First Class AI</p>
               <p className="text-xs text-brand-100/80">First Class Employment (Private) Limited · Sri Lanka</p>
             </div>
           </div>
-          <span className="rounded-full bg-white/10 px-3 py-1 font-mono text-xs">{ref}</span>
+          <span className="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-3 py-1 font-mono text-[11px] sm:text-xs">{ref}</span>
         </header>
 
         {err && phase !== "error" && <div className="mb-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-800">{err}</div>}
 
         {(phase === "verify" || phase === "error") && (
-          <section className="rounded-2xl bg-white p-6 shadow-2xl sm:p-8">
+          <section className="rounded-2xl bg-white p-5 shadow-2xl sm:p-8">
             <h1 className="text-xl font-bold text-brand-900">Verify your identity</h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-600">
               Welcome. You are about to attend a mock interview with <strong>Sarah, our AI interviewer</strong> (a virtual assistant — not a real person),
@@ -420,11 +469,11 @@ function ApplicantInterviewPage() {
             <form onSubmit={verify} className="mt-5">
               <label className="block">
                 <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Passport number</span>
-                <input required value={passport} onChange={e => setPassport(e.target.value)} placeholder="e.g. N1234567" autoComplete="off"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100" />
+                <input required value={passport} onChange={e => setPassport(e.target.value)} placeholder="e.g. N1234567" autoComplete="off" autoCapitalize="characters" autoCorrect="off" enterKeyHint="go"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-3 text-base outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 sm:py-2.5 sm:text-sm" />
               </label>
               {!token && <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">No secure token was found in this link. Please open the exact link sent to you by First Class Employment (it ends with ?token=…). You can still try verifying with your passport number.</p>}
-              <button disabled={busy || !passport.trim()} className="mt-4 w-full rounded-lg bg-brand-600 py-2.5 text-sm font-bold text-white hover:bg-brand-500 disabled:opacity-50">
+              <button disabled={busy || !passport.trim()} className="mt-4 min-h-[48px] w-full rounded-lg bg-brand-600 py-3 text-base font-bold text-white hover:bg-brand-500 disabled:opacity-50 sm:py-2.5 sm:text-sm">
                 {busy ? "Verifying…" : "Verify & continue"}
               </button>
             </form>
@@ -433,7 +482,7 @@ function ApplicantInterviewPage() {
         )}
 
         {phase === "prepare" && info && (
-          <section className="rounded-2xl bg-white p-6 shadow-2xl sm:p-8">
+          <section className="rounded-2xl bg-white p-5 shadow-2xl sm:p-8">
             <h1 className="text-xl font-bold text-brand-900">Hello, {info.applicantName}</h1>
             <div className="mt-3 grid gap-2 rounded-xl bg-slate-50 p-4 text-sm sm:grid-cols-2">
               <p><span className="text-slate-400">Job:</span> <strong>{info.jobTitle || "—"}</strong></p>
@@ -472,19 +521,20 @@ function ApplicantInterviewPage() {
                 {!consent && <p className="mt-1 text-xs text-slate-400">If you do not consent, the interview can continue without recording (typed/spoken answers only).</p>}
               </div>
             </div>
-            <button onClick={beginInterview} disabled={busy} className="mt-6 w-full rounded-lg bg-brand-600 py-3 text-sm font-bold text-white hover:bg-brand-500 disabled:opacity-50">
+            <button onClick={beginInterview} disabled={busy} className="mt-6 min-h-[52px] w-full rounded-lg bg-brand-600 py-3 text-base font-bold text-white hover:bg-brand-500 disabled:opacity-50 sm:text-sm">
               {busy ? "Starting…" : "I am ready — begin interview"}
             </button>
+            <p className="mt-2 text-center text-xs text-slate-400">Tip: keep your phone sound on — Sarah will speak the questions aloud.</p>
           </section>
         )}
 
         {phase === "interview" && (
           <section className="overflow-hidden rounded-2xl bg-white shadow-2xl">
-            <div className="relative bg-gradient-to-br from-brand-800 to-brand-900 px-6 pb-16 pt-6 text-white">
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-4">
-                  <div className={`shrink-0 ${speaking ? "sarah-speaking" : ""}`}><SarahAvatar size={80} /></div>
-                  <div>
+            <div className="relative bg-gradient-to-br from-brand-800 to-brand-900 px-4 pb-16 pt-5 text-white sm:px-6 sm:pt-6">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+                  <div className={`shrink-0 origin-left scale-[0.82] sm:scale-100 ${speaking ? "sarah-speaking" : ""}`}><SarahAvatar size={80} /></div>
+                  <div className="min-w-0">
                     <p className="text-lg font-bold leading-tight">Sarah</p>
                     <p className="text-xs text-brand-100/90">AI Interviewer · First Class Employment <span className="rounded bg-white/15 px-1.5 py-0.5">virtual assistant</span></p>
                     <p className="mt-1 flex items-center gap-2 text-xs">
@@ -493,18 +543,18 @@ function ApplicantInterviewPage() {
                     </p>
                   </div>
                 </div>
-                <span className="rounded-full bg-white/10 px-3 py-1 text-xs font-semibold">Q {(currentQ?.order || answered + 1)} of {total}</span>
+                <span className="shrink-0 whitespace-nowrap rounded-full bg-white/10 px-3 py-1 text-xs font-semibold">Q {(currentQ?.order || answered + 1)} of {total}</span>
               </div>
-              <video ref={videoRef} autoPlay muted playsInline className="absolute bottom-3 right-4 hidden aspect-video w-36 rounded-lg border-2 border-white/40 object-cover shadow-lg sm:block" />
+              <video ref={videoRef} autoPlay muted playsInline className="absolute bottom-3 right-3 aspect-video w-24 rounded-lg border-2 border-white/40 object-cover shadow-lg sm:right-4 sm:w-36" />
             </div>
 
-            <div className="px-6 pb-6">
+            <div className="px-4 pb-5 sm:px-6 sm:pb-6">
               <div className="-mt-8 mb-4 h-2 overflow-hidden rounded-full bg-slate-100">
                 <div className="h-full rounded-full bg-brand-600 transition-all" style={{ width: `${progressPct}%` }} />
               </div>
               <div className="rounded-xl bg-brand-50 px-4 py-3">
                 <p className="text-xs font-semibold uppercase tracking-wide text-brand-600">Sarah asks</p>
-                <p className="mt-1 text-[15px] font-medium leading-relaxed text-brand-900">{currentQ?.text}</p>
+                <p className="mt-1 text-base font-medium leading-relaxed text-brand-900 sm:text-[15px]">{currentQ?.text}</p>
                 {sarahText && sarahText !== currentQ?.text && <p className="mt-1 text-xs italic text-slate-500">“{sarahText}”</p>}
               </div>
 
@@ -517,27 +567,27 @@ function ApplicantInterviewPage() {
               )}
 
               <label className="mt-4 block">
-                <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Your answer {sttSupported ? "(speak or type)" : "(type — voice not supported in this browser)"}</span>
+                <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Your answer {sttSupported ? "(speak or type)" : "(type your answer — this browser can't hear speech; Sarah's voice still speaks the questions)"}</span>
                 <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={5} placeholder="Type your answer here, or press the microphone button and speak…"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100" />
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-base outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 sm:text-sm" />
               </label>
 
-              <div className="mt-3 flex flex-wrap items-center gap-2">
+              <div className="sticky bottom-2 z-20 mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-lg backdrop-blur sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:backdrop-blur-none">
                 {listening ? (
-                  <button onClick={stopListening} className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-red-500">⏹ Stop listening</button>
+                  <button onClick={stopListening} className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-base font-bold text-white hover:bg-red-500 sm:flex-none sm:text-sm">⏹ Stop listening</button>
                 ) : (
-                  <button onClick={startListening} disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-brand-500 disabled:opacity-50">🎙️ Answer by voice</button>
+                  <button onClick={startListening} disabled={busy} className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-base font-bold text-white hover:bg-brand-500 disabled:opacity-50 sm:flex-none sm:text-sm">🎙️ Answer by voice</button>
                 )}
-                <button onClick={repeatQuestion} disabled={busy} className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">↻ Repeat question</button>
-                {showTtsControls && speaking && <button onClick={stopSpeaking} className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Stop Sarah</button>}
+                <button onClick={() => submitAnswer()} disabled={busy || !draft.trim()} className="inline-flex min-h-[48px] flex-1 items-center justify-center rounded-lg bg-emerald-600 px-5 py-2.5 text-base font-bold text-white hover:bg-emerald-500 disabled:opacity-40 sm:flex-none sm:text-sm">
+                  {busy ? "Sarah is evaluating…" : "Submit answer →"}
+                </button>
+                <button onClick={repeatQuestion} disabled={busy} className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">🔊 Hear Sarah again</button>
+                {showTtsControls && speaking && <button onClick={stopSpeaking} className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Stop Sarah</button>}
                 {showTtsControls && (
-                  <button onClick={() => { const v = !ttsEnabled; setTtsEnabled(v); ttsRef.current = v; if (!v) stopSpeaking(); savePrefs({ ttsEnabled: v }); }} className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                  <button onClick={() => { const v = !ttsEnabled; setTtsEnabled(v); ttsRef.current = v; if (!v) stopSpeaking(); savePrefs({ ttsEnabled: v }); }} className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
                     {ttsEnabled ? "🔊 Voice on" : "🔇 Voice off"}
                   </button>
                 )}
-                <button onClick={() => submitAnswer()} disabled={busy || !draft.trim()} className="ml-auto rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-40">
-                  {busy ? "Sarah is evaluating…" : "Submit answer →"}
-                </button>
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
                 <label className="flex cursor-pointer items-center gap-2 font-medium">
@@ -567,7 +617,7 @@ function ApplicantInterviewPage() {
         )}
 
         {phase === "done" && (
-          <section className="rounded-2xl bg-white p-8 text-center shadow-2xl">
+          <section className="rounded-2xl bg-white p-5 text-center shadow-2xl sm:p-8">
             <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-3xl">✓</div>
             <h1 className="text-xl font-bold text-brand-900">Interview completed</h1>
             <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-600">

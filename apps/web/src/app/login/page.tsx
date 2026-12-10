@@ -33,13 +33,13 @@ export default function LoginPage() {
           {err && <div className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>}
           <label className="mb-3 block">
             <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Email</span>
-            <input type="email" required value={email} onChange={e => setEmail(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100" autoComplete="username" />
+            <input type="email" required value={email} onChange={e => setEmail(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-3 text-base outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 sm:py-2.5 sm:text-sm" autoComplete="username" inputMode="email" />
           </label>
           <label className="mb-5 block">
             <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Password</span>
-            <input type="password" required value={password} onChange={e => setPassword(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100" autoComplete="current-password" />
+            <input type="password" required value={password} onChange={e => setPassword(e.target.value)} className="w-full rounded-lg border border-slate-300 px-3 py-3 text-base outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 sm:py-2.5 sm:text-sm" autoComplete="current-password" />
           </label>
-          <button disabled={busy} className="w-full rounded-lg bg-brand-600 py-2.5 text-sm font-bold text-white hover:bg-brand-500 disabled:opacity-50">
+          <button disabled={busy} className="min-h-[48px] w-full rounded-lg bg-brand-600 py-3 text-base font-bold text-white hover:bg-brand-500 disabled:opacity-50 sm:py-2.5 sm:text-sm">
             {busy ? "Signing in…" : "Sign in to FCAI"}
           </button>
           <p className="mt-3 text-center text-xs font-semibold text-slate-500">Sign-In Restricted to Authorized Staff Only</p>
