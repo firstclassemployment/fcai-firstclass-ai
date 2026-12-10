@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { loadInterview, tokenFrom } from "@/lib/services/public-interview";
 import { ok, fail, handleError, jsonBody } from "@/lib/api";
-import { evaluateAnswer, DEFAULT_WEIGHTS } from "@/lib/ai/evaluate";
+import { evaluateAnswer, evaluateAnswerHeuristic, DEFAULT_WEIGHTS } from "@/lib/ai/evaluate";
 import { sarahAcknowledge, SARAH_DEFAULTS } from "@/lib/ai/sarah";
 import { parseJsonArray } from "@/lib/api";
 const hits = new Map<string, { n: number; at: number }>();
@@ -29,21 +29,33 @@ export async function POST(req: Request, ctx: { params: { ref: string } }) {
     let weights = DEFAULT_WEIGHTS;
     const setting = await prisma.systemSetting.findUnique({ where: { key: "scoringWeights" } });
     if (setting) { try { weights = { ...DEFAULT_WEIGHTS, ...JSON.parse(setting.value) }; } catch {} }
-    const ev = await evaluateAnswer({
-      question: current.text, answer, expectedAnswer: approved?.mainAnswer || current.question?.expectedAnswer,
-      keyPoints, incorrectInfo: approved?.incorrectInfo, jobTitle: interview.job?.title, visaName: interview.visaCategory?.name, countryName: interview.country?.name, weights,
-    });
-    await prisma.interviewEvaluation.create({ data: {
-      interviewId: interview.id, responseId: response.id,
-      relevance: ev.relevance, accuracy: ev.accuracy, completeness: ev.completeness, professionalKnowledge: ev.professionalKnowledge,
-      communication: ev.communication, consistency: ev.consistency, score: ev.score,
-      expectedPoints: JSON.stringify(ev.expectedPoints), positiveObservations: JSON.stringify(ev.positiveObservations),
-      missingInfo: JSON.stringify(ev.missingInfo), incorrectInfo: JSON.stringify(ev.incorrectInfo),
-      explanation: ev.explanation, suggestion: ev.suggestion, engine: ev.engine, humanReviewStatus: "PENDING",
-    } });
-    await prisma.interview.update({ where: { id: interview.id }, data: { status: "IN_PROGRESS" } });
     const next = interview.questions[order];
     const isLast = !next;
+    const evalInput = {
+      question: current.text, answer, expectedAnswer: approved?.mainAnswer || current.question?.expectedAnswer,
+      keyPoints, incorrectInfo: approved?.incorrectInfo, jobTitle: interview.job?.title, visaName: interview.visaCategory?.name, countryName: interview.country?.name, weights,
+    };
+    const evData = (e: any) => ({
+      relevance: e.relevance, accuracy: e.accuracy, completeness: e.completeness, professionalKnowledge: e.professionalKnowledge,
+      communication: e.communication, consistency: e.consistency, score: e.score,
+      expectedPoints: JSON.stringify(e.expectedPoints), positiveObservations: JSON.stringify(e.positiveObservations),
+      missingInfo: JSON.stringify(e.missingInfo), incorrectInfo: JSON.stringify(e.incorrectInfo),
+      explanation: e.explanation, suggestion: e.suggestion, engine: e.engine,
+    });
+    let ev;
+    if (isLast) {
+      // FAST FINISH: store heuristic evaluation immediately so confirmation is instant;
+      // the full LLM evaluation upgrades this row in the background (long-running Node process).
+      ev = evaluateAnswerHeuristic(evalInput);
+      const row = await prisma.interviewEvaluation.create({ data: { interviewId: interview.id, responseId: response.id, ...evData(ev), humanReviewStatus: "PENDING" } });
+      void evaluateAnswer(evalInput).then(async (llmEv) => {
+        if (llmEv.engine !== "mock-heuristic") await prisma.interviewEvaluation.update({ where: { id: row.id }, data: evData(llmEv) }).catch(() => null);
+      }).catch(() => null);
+    } else {
+      ev = await evaluateAnswer(evalInput);
+      await prisma.interviewEvaluation.create({ data: { interviewId: interview.id, responseId: response.id, ...evData(ev), humanReviewStatus: "PENDING" } });
+    }
+    await prisma.interview.update({ where: { id: interview.id }, data: { status: "IN_PROGRESS" } });
     const practiceFeedback = interview.mode === "PRACTICE" ? { score: ev.score, suggestion: ev.suggestion, missingInfo: ev.missingInfo, explanation: ev.explanation } : null;
     if (isLast) {
       return ok({ done: true, closing: SARAH_DEFAULTS.closing, totalQuestions: interview.questions.length, practiceFeedback });

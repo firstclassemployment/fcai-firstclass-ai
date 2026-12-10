@@ -6,6 +6,9 @@ export interface FcaiDesktopSettings {
   logoPath: string;
   showMenuBar: boolean;
   updateFeedUrl: string;
+  autoSubmitVoice: boolean;
+  ttsEnabled: boolean;
+  showTtsControls: boolean;
   appVersion?: string;
   logPath?: string;
   logoDataUrl?: string | null;
@@ -16,7 +19,7 @@ export interface FcaiDesktopSettings {
 
 export interface FcaiDesktopBridge {
   getConfig: () => Promise<FcaiDesktopSettings>;
-  saveConfig: (settings: { serverUrl: string; openDirectly: boolean; checkUpdates: boolean; accentColor?: string; showMenuBar?: boolean }) => Promise<FcaiDesktopSettings>;
+  saveConfig: (settings: { serverUrl: string; openDirectly: boolean; checkUpdates: boolean; accentColor?: string; showMenuBar?: boolean; updateFeedUrl?: string; autoSubmitVoice?: boolean; ttsEnabled?: boolean; showTtsControls?: boolean }) => Promise<FcaiDesktopSettings>;
   resetConfig: () => Promise<FcaiDesktopSettings>;
   chooseLogo: () => Promise<{ ok: boolean; canceled?: boolean; error?: string; logoPath?: string; logoDataUrl?: string | null }>;
   clearLogo: () => Promise<{ ok: boolean; error?: string; logoDataUrl?: string | null }>;

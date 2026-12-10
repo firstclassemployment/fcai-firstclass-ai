@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, Suspense} from "react";
 import { useParams, useSearchParams } from "next/navigation";
+import BrandLogo from "@/components/BrandLogo";
 
 /*
  * FCAI Applicant Interview Portal
@@ -53,6 +54,38 @@ function ApplicantInterviewPage() {
   const chunksRef = useRef<Blob[]>([]);
   const [recording, setRecording] = useState(false);
   const [overall, setOverall] = useState<number | null>(null);
+  // Interview behaviour prefs (server dashboard defaults + this-device overrides):
+  // auto-submit voice answers when speech pauses, Sarah TTS on/off, show/hide TTS controls.
+  const [autoSubmit, setAutoSubmit] = useState(true);
+  const [ttsEnabled, setTtsEnabled] = useState(true);
+  const [showTtsControls, setShowTtsControls] = useState(true);
+  const autoRef = useRef(true);
+  const ttsRef = useRef(true);
+  const busyRef = useRef(false);
+  const draftRef = useRef("");
+  const currentQRef = useRef<{ order: number; text: string } | null>(null);
+  const autoTimerRef = useRef<number | undefined>(undefined);
+  const submitAnswerRef = useRef<(textOverride?: string) => Promise<void>>(async () => undefined);
+  const recordingWantedRef = useRef(false);
+  useEffect(() => { autoRef.current = autoSubmit; }, [autoSubmit]);
+  useEffect(() => { ttsRef.current = ttsEnabled; }, [ttsEnabled]);
+  useEffect(() => { busyRef.current = busy; }, [busy]);
+  useEffect(() => { draftRef.current = draft; }, [draft]);
+  useEffect(() => { currentQRef.current = currentQ; }, [currentQ]);
+  function savePrefs(partial: Record<string, boolean>) {
+    try {
+      const cur = JSON.parse(localStorage.getItem("fcaiInterviewPrefs") || "{}");
+      localStorage.setItem("fcaiInterviewPrefs", JSON.stringify({ ...cur, ...partial }));
+    } catch { /* storage unavailable */ }
+  }
+  function scheduleAutoSubmit() {
+    if (!autoRef.current) return;
+    window.clearTimeout(autoTimerRef.current);
+    autoTimerRef.current = window.setTimeout(() => {
+      const text = draftRef.current.trim();
+      if (text && !busyRef.current && currentQRef.current) void submitAnswerRef.current(text);
+    }, 1400);
+  }
 
   useEffect(() => {
     const t = search.get("token") || (typeof window !== "undefined" ? sessionStorage.getItem(`fcai-token-${ref}`) || "" : "");
@@ -71,6 +104,7 @@ function ApplicantInterviewPage() {
   }, [token]);
 
   const speak = useCallback((text: string) => {
+    if (!ttsRef.current) return;
     if (!("speechSynthesis" in window) || !text) return;
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
@@ -103,8 +137,9 @@ function ApplicantInterviewPage() {
           else interim += e.results[i][0].transcript;
         }
         setDraft(prev => (final ? (prev ? prev.replace(/\s*$/, " ") : "") + final : interim || prev));
+        scheduleAutoSubmit();
       };
-      rec.onend = () => setListening(false);
+      rec.onend = () => { setListening(false); scheduleAutoSubmit(); };
       rec.onerror = () => setListening(false);
       recognitionRef.current = rec;
       rec.start(); setListening(true);
@@ -170,14 +205,23 @@ function ApplicantInterviewPage() {
       chunksRef.current = [];
       const rec = new MediaRecorder(streamRef.current, { mimeType: MediaRecorder.isTypeSupported("video/webm;codecs=vp9,opus") ? "video/webm;codecs=vp9,opus" : "video/webm" });
       rec.ondataavailable = e => { if (e.data.size) chunksRef.current.push(e.data); };
+      recordingWantedRef.current = true;
       rec.start(2000); recorderRef.current = rec; setRecording(true);
-    } catch { setRecording(false); }
+    } catch { recordingWantedRef.current = false; setRecording(false); }
   }
 
   async function beginInterview() {
     setBusy(true); setErr("");
     try {
       const d = await api(`/api/applicant/${ref}/start`);
+      // Behaviour prefs: dashboard defaults from server, overridden by this device's saved choices.
+      {
+        let prefs: any = { autoSubmitVoice: true, ttsEnabled: true, showTtsControls: true, ...(d.interviewSettings || {}) };
+        try { const raw = localStorage.getItem("fcaiInterviewPrefs"); if (raw) prefs = { ...prefs, ...JSON.parse(raw) }; } catch { /* defaults */ }
+        setAutoSubmit(prefs.autoSubmitVoice !== false); autoRef.current = prefs.autoSubmitVoice !== false;
+        setTtsEnabled(prefs.ttsEnabled !== false); ttsRef.current = prefs.ttsEnabled !== false;
+        setShowTtsControls(prefs.showTtsControls !== false);
+      }
       setInfo((prev: any) => ({ ...prev, ...d }));
       setMode(d.mode || mode);
       setTotal(d.totalQuestions || total);
@@ -192,20 +236,50 @@ function ApplicantInterviewPage() {
     setBusy(false);
   }
 
-  async function submitAnswer() {
-    const answer = draft.trim();
-    if (!answer || !currentQ) return;
+  async function flushRecordingChunk(): Promise<void> {
+    const rec = recorderRef.current;
+    if (!rec || rec.state === "inactive") return;
+    try {
+      const blob: Blob = await new Promise((resolve) => {
+        rec.ondataavailable = (e) => { if (e.data.size) chunksRef.current.push(e.data); };
+        rec.onstop = () => resolve(new Blob(chunksRef.current, { type: "video/webm" }));
+        rec.stop();
+      });
+      chunksRef.current = [];
+      if (blob.size) {
+        const fd = new FormData();
+        fd.append("file", blob, "interview-chunk.webm");
+        fd.append("type", "VIDEO"); fd.append("consent", String(consent));
+        await api(`/api/applicant/${ref}/recording`, fd, true);
+      }
+      if (recordingWantedRef.current && streamRef.current) {
+        const r2 = new MediaRecorder(streamRef.current, { mimeType: rec.mimeType || "video/webm" });
+        r2.ondataavailable = (e) => { if (e.data.size) chunksRef.current.push(e.data); };
+        r2.start(2000); recorderRef.current = r2;
+      }
+    } catch { /* chunk upload failure must not lose the interview */ }
+  }
+
+  async function submitAnswer(textOverride?: string) {
+    const answer = (textOverride ?? draftRef.current).trim();
+    const q = currentQRef.current || currentQ;
+    if (!answer || !q) return;
+    window.clearTimeout(autoTimerRef.current);
     stopListening(); stopSpeaking();
-    setBusy(true); setErr(""); setPracticeFeedback(null);
+    setBusy(true); busyRef.current = true; setErr(""); setPracticeFeedback(null);
+    void flushRecordingChunk(); // upload this answer's recording in parallel — never blocks the conversation/confirmation
     try {
       const d = await api(`/api/applicant/${ref}/answer`, { answer });
-      setTranscript(t => [...t, { q: currentQ.text, a: answer }]);
-      setDraft("");
+      setTranscript(t => [...t, { q: q.text, a: answer }]);
+      setDraft(""); draftRef.current = "";
       setAnswered(a => a + 1);
       if (d.done) {
         setClosing(d.closing || "");
         setSarahText(d.closing || "Thank you.");
-        await finishInterview();
+        // INSTANT CONFIRMATION: show the finish screen immediately; recording upload + summary complete in the background.
+        setPhase("done"); setBusy(false); busyRef.current = false;
+        speak(d.closing || "Thank you for participating in this interview. Your responses have been recorded for evaluation. We appreciate your time. Have a nice day.");
+        void finishInterviewBackground();
         return;
       }
       if (d.practiceFeedback) setPracticeFeedback(d.practiceFeedback);
@@ -213,8 +287,9 @@ function ApplicantInterviewPage() {
       setSarahText(d.sarahText || d.currentQuestion?.text || "");
       setTimeout(() => speak(d.sarahText || d.currentQuestion?.text || ""), 300);
     } catch (e: any) { setErr(e.message); }
-    setBusy(false);
+    setBusy(false); busyRef.current = false;
   }
+  useEffect(() => { submitAnswerRef.current = submitAnswer; });
 
   async function repeatQuestion() {
     setErr("");
@@ -240,23 +315,28 @@ function ApplicantInterviewPage() {
     } catch { /* recording upload failure must not lose the interview */ }
   }
 
-  async function finishInterview() {
+  async function finishInterviewBackground() {
+    recordingWantedRef.current = false;
     try {
       await uploadRecording();
       const d = await api(`/api/applicant/${ref}/complete`);
       setOverall(d.overallScore ?? null);
-      setClosing(d.closing || closing || "Thank you for participating in this interview. Your responses have been recorded for evaluation. We appreciate your time. Have a nice day.");
-    } catch (e: any) {
-      setClosing("Thank you for participating in this interview. Your responses have been recorded for evaluation.");
-    }
-    setPhase("done"); setBusy(false);
-    speak("Thank you for participating in this interview. Your responses have been recorded for evaluation. We appreciate your time. Have a nice day.");
+      if (d.closing) setClosing(d.closing);
+    } catch { /* confirmation already shown; completion is retried server-side from saved responses if needed */ }
     streamRef.current?.getTracks().forEach(t => t.stop());
+  }
+
+  async function finishInterview() {
+    // Show confirmation immediately; upload + completion finish in the background.
+    setPhase("done"); setBusy(false); busyRef.current = false;
+    speak("Thank you for participating in this interview. Your responses have been recorded for evaluation. We appreciate your time. Have a nice day.");
+    void finishInterviewBackground();
   }
 
   async function endNow() {
     if (!confirm("End the interview now? Your answers so far will be submitted for evaluation.")) return;
-    setBusy(true);
+    window.clearTimeout(autoTimerRef.current);
+    stopListening(); stopSpeaking();
     await finishInterview();
   }
 
@@ -268,7 +348,7 @@ function ApplicantInterviewPage() {
       <div className="mx-auto max-w-3xl">
         <header className="mb-5 flex items-center justify-between text-white">
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gold text-base font-black text-brand-900">FCE</div>
+            <BrandLogo size={44} />
             <div>
               <p className="font-bold leading-tight">FCAI – First Class AI</p>
               <p className="text-xs text-brand-100/80">First Class Employment (Private) Limited · Sri Lanka</p>
@@ -399,12 +479,29 @@ function ApplicantInterviewPage() {
                   <button onClick={startListening} disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-brand-500 disabled:opacity-50">🎙️ Answer by voice</button>
                 )}
                 <button onClick={repeatQuestion} disabled={busy} className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">↻ Repeat question</button>
-                {speaking && <button onClick={stopSpeaking} className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Stop Sarah</button>}
-                <button onClick={submitAnswer} disabled={busy || !draft.trim()} className="ml-auto rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-40">
+                {showTtsControls && speaking && <button onClick={stopSpeaking} className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Stop Sarah</button>}
+                {showTtsControls && (
+                  <button onClick={() => { const v = !ttsEnabled; setTtsEnabled(v); ttsRef.current = v; if (!v) stopSpeaking(); savePrefs({ ttsEnabled: v }); }} className="rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+                    {ttsEnabled ? "🔊 Voice on" : "🔇 Voice off"}
+                  </button>
+                )}
+                <button onClick={() => submitAnswer()} disabled={busy || !draft.trim()} className="ml-auto rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-500 disabled:opacity-40">
                   {busy ? "Sarah is evaluating…" : "Submit answer →"}
                 </button>
               </div>
-              <p className="mt-2 text-xs text-slate-400">{recording ? "● Recording in progress (consented)" : consent ? "Recording will start shortly" : "No recording (consent not given) — answers are still submitted."} · Voice in Chrome/Edge works best; typing always works.</p>
+              <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
+                <label className="flex cursor-pointer items-center gap-2 font-medium">
+                  <input type="checkbox" checked={autoSubmit} onChange={e => { const v = e.target.checked; setAutoSubmit(v); autoRef.current = v; savePrefs({ autoSubmitVoice: v }); if (v) scheduleAutoSubmit(); }} className="h-4 w-4" />
+                  Auto-send when I finish speaking {autoSubmit ? "(on)" : "(off — tap Submit yourself)"}
+                </label>
+                {showTtsControls && (
+                  <label className="flex cursor-pointer items-center gap-2 font-medium">
+                    <input type="checkbox" checked={ttsEnabled} onChange={e => { const v = e.target.checked; setTtsEnabled(v); ttsRef.current = v; if (!v) stopSpeaking(); savePrefs({ ttsEnabled: v }); }} className="h-4 w-4" />
+                    Sarah speaks (text-to-speech)
+                  </label>
+                )}
+              </div>
+              <p className="mt-2 text-xs text-slate-400">{recording ? "● Recording in progress (consented)" : consent ? "Recording will start shortly" : "No recording (consent not given) — answers are still submitted."} · Voice in Chrome/Edge works best; typing always works. {autoSubmit ? "Just finish speaking and pause — your answer sends automatically." : ""}</p>
 
               {transcript.length > 0 && (
                 <details className="mt-4 rounded-xl border border-slate-200 p-4 text-sm">

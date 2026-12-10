@@ -34,6 +34,9 @@ export default function App() {
   const [openDirectly, setOpenDirectly] = useState(false);
   const [checkUpdates, setCheckUpdates] = useState(false);
   const [showMenuBar, setShowMenuBar] = useState(true);
+  const [autoSubmitVoice, setAutoSubmitVoice] = useState(true);
+  const [ttsEnabled, setTtsEnabled] = useState(true);
+  const [showTtsControls, setShowTtsControls] = useState(true);
   const [accent, setAccent] = useState(DEFAULT_ACCENT);
   const [logoDataUrl, setLogoDataUrl] = useState<string | null>(null);
   const [serverLogo, setServerLogo] = useState<string | null>(null);
@@ -55,6 +58,9 @@ export default function App() {
     setOpenDirectly(c?.openDirectly === true);
     setCheckUpdates(c?.checkUpdates === true);
     if (typeof c?.showMenuBar === "boolean") setShowMenuBar(c.showMenuBar);
+    if (typeof c?.autoSubmitVoice === "boolean") setAutoSubmitVoice(c.autoSubmitVoice);
+    if (typeof c?.ttsEnabled === "boolean") setTtsEnabled(c.ttsEnabled);
+    if (typeof c?.showTtsControls === "boolean") setShowTtsControls(c.showTtsControls);
     if (typeof c?.accentColor === "string" && /^#[0-9a-fA-F]{6}$/.test(c.accentColor)) setAccent(c.accentColor);
     if ("logoDataUrl" in c) setLogoDataUrl(c.logoDataUrl || null);
     if (c?.logPath) setLogPath(c.logPath);
@@ -78,7 +84,7 @@ export default function App() {
   }, []);
 
   async function persist(): Promise<boolean> {
-    const saved = await bridge?.saveConfig({ serverUrl: url.trim(), openDirectly, checkUpdates, accentColor: accent, showMenuBar, updateFeedUrl: updateFeedUrl.trim() });
+    const saved = await bridge?.saveConfig({ serverUrl: url.trim(), openDirectly, checkUpdates, accentColor: accent, showMenuBar, updateFeedUrl: updateFeedUrl.trim(), autoSubmitVoice, ttsEnabled, showTtsControls });
     if (saved && !saved.ok) { setErr(saved.error || "Could not save settings."); return false; }
     if (saved) applyConfig(saved);
     return true;
@@ -216,6 +222,12 @@ export default function App() {
             hint="Only takes effect if your IT administrator has configured an update feed in this build." />
           <Toggle checked={showMenuBar} onChange={setShowMenuBar} accent={accent} label="Show menu bar (toggle bar)"
             hint="Shows the FCAI / Edit / View menu at the top of the window. Turn off for a full-screen look; press Alt to reveal it, or use Ctrl + , for Settings." />
+          <Toggle checked={autoSubmitVoice} onChange={setAutoSubmitVoice} accent={accent} label="Auto-submit voice answers in interviews (default ON)"
+            hint="On this PC: when an applicant finishes speaking (pause), Sarah recognises the answer and moves to the next question automatically — no Submit tap needed. Turn off to always require the manual Submit button. FCAI Settings (web) has the same dashboard default." />
+          <Toggle checked={ttsEnabled} onChange={setTtsEnabled} accent={accent} label="Sarah text-to-speech voice (default ON)"
+            hint="Controls whether Sarah speaks questions aloud in the interview on this PC. Applicants can also mute locally during the interview." />
+          <Toggle checked={showTtsControls} onChange={setShowTtsControls} accent={accent} label="Show text-to-speech controls (default ON)"
+            hint="Shows the Voice on/off and “Stop Sarah” controls in the interview screen on this PC. Turn off to hide them (the voice setting above still applies)." />
 
           {msg && <div style={{ background: "#ecfdf5", border: "1px solid #a7f3d0", color: "#065f46", borderRadius: 8, padding: "10px 12px", fontSize: 14, marginTop: 14 }}>{msg}</div>}
           {err && <div style={{ background: "#fef2f2", border: "1px solid #fecaca", color: "#991b1b", borderRadius: 8, padding: "10px 12px", fontSize: 14, marginTop: 14 }}>{err}</div>}

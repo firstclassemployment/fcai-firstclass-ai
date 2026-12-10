@@ -129,7 +129,21 @@ export default function SettingsPage() {
             <Field label="Max questions"><TextInput type="number" value={interview.maxQuestions ?? ""} onChange={e => setInterview({ ...interview, maxQuestions: Number(e.target.value) })} /></Field>
             <Field label="Pass mark (/100, advisory)"><TextInput type="number" value={interview.passMark ?? ""} onChange={e => setInterview({ ...interview, passMark: Number(e.target.value) })} /></Field>
           </div>
-          <p className="mt-2 text-xs text-slate-400">Note: link TTL env <code>INTERVIEW_TOKEN_TTL_HOURS</code> takes effect at creation time; restart after changing .env.</p>
+          <div className="mt-4 space-y-3">
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-slate-50 px-4 py-3">
+              <input type="checkbox" checked={interview.autoSubmitVoice !== false} onChange={e => setInterview({ ...interview, autoSubmitVoice: e.target.checked })} className="mt-0.5 h-4 w-4" />
+              <span className="text-sm"><strong>Auto-submit voice answers (default ON)</strong><span className="block text-xs text-slate-500">When on, the AI interviewer recognises when the applicant finishes speaking (pause) and sends the answer automatically — no Submit tap needed. Turn off only if you want applicants to always press Submit themselves. Applicants can also toggle this on their own device during the interview.</span></span>
+            </label>
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-slate-50 px-4 py-3">
+              <input type="checkbox" checked={interview.ttsEnabled !== false} onChange={e => setInterview({ ...interview, ttsEnabled: e.target.checked })} className="mt-0.5 h-4 w-4" />
+              <span className="text-sm"><strong>Sarah text-to-speech voice (default ON)</strong><span className="block text-xs text-slate-500">Controls whether Sarah speaks questions aloud in the applicant portal (browser voice). Applicants can mute/unmute locally during the interview.</span></span>
+            </label>
+            <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-slate-50 px-4 py-3">
+              <input type="checkbox" checked={interview.showTtsControls !== false} onChange={e => setInterview({ ...interview, showTtsControls: e.target.checked })} className="mt-0.5 h-4 w-4" />
+              <span className="text-sm"><strong>Show text-to-speech controls (default ON)</strong><span className="block text-xs text-slate-500">Shows the Voice on/off and “Stop Sarah” controls in the applicant interview screen. Turn off to hide those controls (voice setting above still applies).</span></span>
+            </label>
+          </div>
+          <p className="mt-2 text-xs text-slate-400">Note: link TTL env <code>INTERVIEW_TOKEN_TTL_HOURS</code> takes effect at creation time; restart after changing .env. The desktop app’s own Settings screen can also override these three options on that PC (they then win over these dashboard defaults on that device).</p>
         </Card>
 
         <button className={btnPrimary}>Save settings</button>

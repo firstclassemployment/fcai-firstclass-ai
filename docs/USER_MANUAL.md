@@ -48,7 +48,7 @@ Your sidebar only shows modules your role may use.
 3. Tick the **recording consent** box if you agree (the interview is recorded securely for evaluation).
    You may continue without recording consent — answers are still submitted.
 4. Press **Begin**. Sarah (our **AI interviewer**) greets you and asks one question at a time.
-   Answer by **voice** (microphone button, Chrome/Edge) or **type**. Press **Repeat question** if you missed anything.
+   Answer by **voice** (microphone button, Chrome/Edge) or **type**. By default, when you finish speaking and pause, your answer is **sent automatically** and Sarah asks the next question — no button tap needed (you can turn this off via *Auto-send when I finish speaking*, and staff can set the dashboard default in Settings → Interview Rules). Sarah’s voice can be muted with the **Voice on/off** control, and **Repeat question** repeats anything you missed. Confirmation shows immediately after your last answer.
 5. Answer truthfully, consistently with your documents. There is no benefit to guessing — staff review every answer.
 6. When Sarah closes the interview, note your reference (e.g. `FCEI-09122026-000125`) and close the page.
 

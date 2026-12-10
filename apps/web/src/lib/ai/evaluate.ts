@@ -52,6 +52,9 @@ function overlap(a: Set<string>, b: Set<string>): number {
 }
 
 /** Local semantic-ish fallback: compares meaning-bearing tokens against approved-answer key points. */
+export function evaluateAnswerHeuristic(opts: { question: string; answer: string; expectedAnswer?: string | null; keyPoints: string[]; weights?: EvaluationWeights }): AnswerEvaluation {
+  return heuristic(opts.question, opts.answer, opts.keyPoints, opts.expectedAnswer || "", opts.weights || DEFAULT_WEIGHTS);
+}
 function heuristic(
   question: string, answer: string, keyPoints: string[], expected: string, weights: EvaluationWeights
 ): AnswerEvaluation {
