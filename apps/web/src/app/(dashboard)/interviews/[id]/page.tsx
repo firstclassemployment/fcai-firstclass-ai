@@ -210,6 +210,16 @@ export default function InterviewDetailPage() {
                         playsInline
                         src={`/api/recordings/${activeRec.id}`}
                         onError={() => setRecErrorId(activeRec.id)}
+                        onLoadedMetadata={(e) => {
+                          // MediaRecorder WebMs often report Infinity duration (no finalised duration
+                          // segment) which breaks the seek bar. Seeking to the end once forces the
+                          // browser to compute the real duration, then we jump back to the start.
+                          const v = e.currentTarget;
+                          if (Number.isFinite(v.duration)) return;
+                          const fix = () => { v.removeEventListener("timeupdate", fix); try { v.currentTime = 0; } catch { /* ignore */ } };
+                          v.addEventListener("timeupdate", fix);
+                          try { v.currentTime = Number.MAX_SAFE_INTEGER; } catch { /* ignore */ }
+                        }}
                         onEnded={() => {
                           if (recIdx < recordings.length - 1) {
                             setActiveRecIdx(recIdx + 1); setRecErrorId("");
@@ -225,7 +235,8 @@ export default function InterviewDetailPage() {
                       )}
                       <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
                         <span className="text-xs font-semibold text-slate-500">{recordings.length > 1 ? `Part ${recIdx + 1} of ${recordings.length}` : activeRec.type}</span>
-                        <a className="font-semibold text-brand-700 hover:underline" href={`/api/recordings/${activeRec.id}`} download>⬇ Download video</a>
+                        <a className="font-semibold text-brand-700 hover:underline" href={`/api/recordings/${activeRec.id}`} target="_blank" rel="noreferrer">▶ Play from server</a>
+                        <a className="text-slate-500 hover:underline" href={`/api/recordings/${activeRec.id}`} download>⬇ Download video</a>
                         <button className={btnDanger + " px-2.5 py-1 text-xs"} disabled={busyId === activeRec.id} onClick={() => deleteRecording(activeRec)}>{busyId === activeRec.id ? "Deleting…" : "🗑️ Delete recording"}</button>
                       </div>
                       {recordings.length > 1 && (
