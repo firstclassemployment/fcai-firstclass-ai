@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { ok, handleError, jsonBody, pagination, guard } from "@/lib/api";
 import { audit } from "@/lib/auth";
 import { stringifyList, parseJsonArray } from "@/lib/api";
+import { getPinnedQuestionIds, setQuestionPinned } from "@/lib/services/pinned-questions";
 const s = (v: any): any => (v === "" || v === undefined || v === null ? undefined : String(v));
 const INCLUDE = { occupation: true, country: true, employer: true, visaCategory: true, approvedAnswers: true, _count: { select: { approvedAnswers: true } } } as const;
 export async function GET(req: Request) {
@@ -15,11 +16,15 @@ export async function GET(req: Request) {
     if (url.searchParams.get("occupationId")) where.occupationId = url.searchParams.get("occupationId");
     if (url.searchParams.get("category")) where.category = url.searchParams.get("category");
     if (url.searchParams.get("isActive") !== null && url.searchParams.get("isActive")) where.isActive = url.searchParams.get("isActive") === "true";
+    const pinnedIds = await getPinnedQuestionIds().catch(() => [] as string[]);
+    if (url.searchParams.get("pinnedOnly") === "true") where.id = { in: pinnedIds.length ? pinnedIds : ["__none__"] };
     const [items, total] = await Promise.all([
       prisma.question.findMany({ where, skip, take: pageSize, orderBy: { createdAt: "asc" }, include: INCLUDE }),
       prisma.question.count({ where }),
     ]);
-    return ok({ items, total, page, pageSize });
+    const pinnedSet = new Set(pinnedIds);
+    const annotated = items.map((i: any) => ({ ...i, pinned: pinnedSet.has(i.id) }));
+    return ok({ items: annotated, total, page, pageSize, pinnedIds });
   } catch (e) { return handleError(e); }
 }
 export async function POST(req: Request) {
@@ -38,6 +43,8 @@ export async function POST(req: Request) {
       await prisma.approvedAnswer.create({ data: { questionId: q.id, mainAnswer: String(b.mainAnswer || b.approvedAnswer), alternativeAnswers: stringifyList(b.alternativeAnswers), keyPoints: stringifyList(b.keyPoints), requiredInfo: s(b.requiredInfo), incorrectInfo: s(b.incorrectInfo), criteria: s(b.criteria), referenceDocs: s(b.referenceDocs), version: 1 } });
     }
     await audit(u.id, "CREATE_QUESTION", "Question", q.id);
-    return ok(await prisma.question.findUnique({ where: { id: q.id }, include: INCLUDE }), 201);
+    const created = await prisma.question.findUnique({ where: { id: q.id }, include: INCLUDE });
+    if (b.pinned === true) { await setQuestionPinned(q.id, true).catch(() => null); return ok({ ...created, pinned: true }, 201); }
+    return ok(created, 201);
   } catch (e) { return handleError(e); }
 }

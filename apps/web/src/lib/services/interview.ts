@@ -2,16 +2,19 @@ import { prisma } from "../prisma";
 import { nextInterviewReference, randomToken } from "../interview-ref";
 import { sha256Hex } from "../auth";
 import { SARAH_DEFAULTS, sarahGreeting } from "../ai/sarah";
+import { getPinnedQuestionIds } from "./pinned-questions";
 
 export interface CreateInterviewInput {
   applicantId: string; employerId?: string; countryId?: string; jobId?: string; visaCategoryId?: string;
   language?: string; type?: string; mode?: string; scheduledAt?: string; assignedStaffId?: string; createdById?: string;
+  /** Questions clicked/pinned for THIS interview only (forced in, in the given order). */
+  pinQuestionIds?: string[]; extraQuestionIds?: string[];
 }
 
 /** Select occupation/country/employer-aware questions.
  *  Default flow: intro -> embassy -> technical -> employer -> communication.
  *  AGENCY flow:  intro -> agency screening (opportunity/documents/terms/readiness) -> technical -> employer -> communication -> embassy purpose. */
-export async function selectQuestions(interview: {
+async function selectFlowQuestions(interview: {
   occupationName?: string | null; countryId?: string | null; employerId?: string | null; visaCategoryId?: string | null; type: string; jobId?: string | null;
 }, max = 12) {
   const occupation = interview.occupationName
@@ -70,6 +73,40 @@ export async function selectQuestions(interview: {
   return out.slice(0, max);
 }
 
+/**
+ * Final question selection = normal type flow, with pinned questions forced in:
+ *  1) globally pinned questions (Question Bank 📌 — always asked), then
+ *  2) questions clicked for this interview only (pinQuestionIds from the New Interview form).
+ * Order: introduction first, then pinned/forced questions, then the normal flow (deduped), capped at `max`.
+ * Only active + approved questions can be pinned/forced in.
+ */
+export async function selectQuestions(interview: {
+  occupationName?: string | null; countryId?: string | null; employerId?: string | null; visaCategoryId?: string | null; type: string; jobId?: string | null;
+}, max = 12, forcedIds: string[] = []) {
+  const flow = await selectFlowQuestions(interview, max);
+  const globalPinned = await getPinnedQuestionIds().catch(() => [] as string[]);
+  const wanted = Array.from(new Set([...globalPinned, ...(forcedIds || []).filter(Boolean)]));
+  if (!wanted.length) return flow.slice(0, max);
+  const pinnedRows = await prisma.question.findMany({
+    where: { id: { in: wanted }, isActive: true, isApproved: true },
+  });
+  const byId = new Map(pinnedRows.map((q) => [q.id, q]));
+  const forced = wanted.map((id) => byId.get(id)).filter(Boolean) as typeof pinnedRows;
+  if (!forced.length) return flow.slice(0, max);
+  const intro = flow.find((q) => q.category === "INTRODUCTION");
+  const seen = new Set<string>();
+  const out: { id: string; text: string; category: string | null }[] = [];
+  const push = (q: { id: string; text: string; category: string | null }) => {
+    if (seen.has(q.id)) return;
+    seen.add(q.id);
+    out.push(q);
+  };
+  if (intro) push(intro);
+  for (const q of forced) push(q);
+  for (const q of flow) push(q);
+  return out.slice(0, max);
+}
+
 export async function createInterview(input: CreateInterviewInput) {
   const applicant = await prisma.applicant.findUnique({ where: { id: input.applicantId } });
   if (!applicant) throw new Error("Applicant not found");
@@ -100,7 +137,7 @@ export async function createInterview(input: CreateInterviewInput) {
     },
     include: { applicant: true, employer: true, country: true, job: { include: { occupation: true } } },
   });
-  const questions = await selectQuestions(interview, 12);
+  const questions = await selectQuestions(interview, 12, [...(input.pinQuestionIds || []), ...(input.extraQuestionIds || [])]);
   await prisma.interviewQuestion.createMany({
     data: questions.map((q, i) => ({ interviewId: interview.id, questionId: q.id, order: i + 1, text: q.text, category: q.category })),
   });

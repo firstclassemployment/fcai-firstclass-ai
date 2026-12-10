@@ -11,6 +11,8 @@ export default function QuestionsPage() {
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [q, setQ] = useState("");
+  const [pinnedOnly, setPinnedOnly] = useState(false);
+  const [pinnedIds, setPinnedIds] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
@@ -28,11 +30,11 @@ export default function QuestionsPage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const d = await apiGet(`/api/questions?page=${page}&pageSize=25${q ? `&q=${encodeURIComponent(q)}` : ""}`);
-      setItems(d.items); setTotal(d.total);
+      const d = await apiGet(`/api/questions?page=${page}&pageSize=25${q ? `&q=${encodeURIComponent(q)}` : ""}${pinnedOnly ? "&pinnedOnly=true" : ""}`);
+      setItems(d.items); setTotal(d.total); if (Array.isArray(d.pinnedIds)) setPinnedIds(d.pinnedIds);
     } catch (e: any) { setErr(e.message); }
     setLoading(false);
-  }, [page, q]);
+  }, [page, q, pinnedOnly]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => {
     Promise.all([
@@ -43,7 +45,7 @@ export default function QuestionsPage() {
     ]).then(([o, c, e, v]) => setLookups({ occupations: o.items || o || [], countries: c.items || [], employers: e.items || [], visas: v.items || [] }));
   }, []);
 
-  const openCreate = () => { setEditing(null); setForm({ difficulty: "MEDIUM", language: "English", interviewType: "EMBASSY_MOCK", maxScore: 10, isActive: true, isApproved: true }); setModal(true); };
+  const openCreate = () => { setEditing(null); setForm({ difficulty: "MEDIUM", language: "English", interviewType: "EMBASSY_MOCK", maxScore: 10, isActive: true, isApproved: true, pinned: false }); setModal(true); };
   const openEdit = (row: any) => {
     setEditing(row);
     const latest = row.approvedAnswers?.[0] || {};
@@ -52,7 +54,7 @@ export default function QuestionsPage() {
       interviewType: row.interviewType || "EMBASSY_MOCK", language: row.language || "English", difficulty: row.difficulty || "MEDIUM",
       expectedAnswer: row.expectedAnswer || latest.mainAnswer || "", alternativeAnswers: toListText(row.alternativeAnswers || latest.alternativeAnswers),
       evaluationCriteria: row.evaluationCriteria || "", maxScore: row.maxScore || 10, followUpQuestions: toListText(row.followUpQuestions),
-      isActive: row.isActive, isApproved: row.isApproved,
+      isActive: row.isActive, isApproved: row.isApproved, pinned: !!row.pinned,
       keyPoints: toListText(latest.keyPoints), incorrectInfo: latest.incorrectInfo || "",
     });
     setModal(true);
@@ -72,6 +74,13 @@ export default function QuestionsPage() {
       }
       setModal(false); load();
     } catch (e: any) { setErr(e.message); } finally { setSaving(false); }
+  }
+  async function togglePin(row: any) {
+    try {
+      const r = await apiPut(`/api/questions/${row.id}`, { pinned: !row.pinned });
+      setMsg(r.pinned ? `📌 Pinned — “${row.text.slice(0, 60)}…” will now be included in every new interview.` : `Unpinned — “${row.text.slice(0, 60)}…” will no longer be forced into interviews.`);
+      load();
+    } catch (e: any) { setErr(e.message); }
   }
   async function toggleActive(row: any) {
     try { await apiPut(`/api/questions/${row.id}`, { ...row, isActive: !row.isActive }); load(); } catch (e: any) { setErr(e.message); }
@@ -102,9 +111,13 @@ export default function QuestionsPage() {
 
   return (
     <div>
-      <PageHeader title="Question Bank & Approved Answers" subtitle="Semantic evaluation compares MEANING against approved key points — never exact wording. AI drafts require human approval."
+      <PageHeader title="Question Bank & Approved Answers" subtitle="Click 📌 Pin on any question to always include it in new interviews (after the introduction). Semantic evaluation compares MEANING against approved key points — never exact wording. AI drafts require human approval."
         actions={<>
           <SearchBar value={q} onChange={v => { setQ(v); setPage(1); }} placeholder="Search questions…" />
+          <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700">
+            <input type="checkbox" checked={pinnedOnly} onChange={e => { setPinnedOnly(e.target.checked); setPage(1); }} className="h-4 w-4" />
+            📌 Pinned only{pinnedIds.length ? ` (${pinnedIds.length})` : ""}
+          </label>
           <button className={btnSecondary} onClick={() => setAiModal(true)}>✨ AI draft questions</button>
           <button className={btnPrimary} onClick={openCreate}>+ New Question</button>
         </>} />
@@ -119,7 +132,7 @@ export default function QuestionsPage() {
             <tbody>
               {items.map(r => (
                 <tr key={r.id} className="border-b last:border-0 hover:bg-slate-50">
-                  <td className="max-w-[360px] px-4 py-3"><span className="font-medium text-brand-900">{r.text}</span><span className="block text-xs text-slate-400">{r.category || ""} · {r.source}</span></td>
+                  <td className="max-w-[360px] px-4 py-3"><span className="font-medium text-brand-900">{r.text}</span>{r.pinned && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">📌 Pinned</span>}<span className="block text-xs text-slate-400">{r.category || ""} · {r.source}</span></td>
                   <td className="px-4 py-3 text-slate-600">{r.occupation?.name || "All occupations"}{r.country ? <span className="block text-xs">{r.country.name}</span> : null}{r.employer ? <span className="block text-xs">{r.employer.companyName}</span> : null}</td>
                   <td className="px-4 py-3">{r.interviewType}<span className="block text-xs text-slate-400">{r.difficulty} · max {r.maxScore}</span></td>
                   <td className="px-4 py-3"><span className="flex flex-col items-start gap-1"><Badge value={r.isActive ? "ACTIVE" : "INACTIVE"} />{!r.isApproved && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">Pending approval</span>}</span></td>
@@ -128,6 +141,7 @@ export default function QuestionsPage() {
                     <span className="inline-flex flex-wrap justify-end gap-1">
                       {!r.isApproved && <button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => approve(r)}>Approve</button>}
                       <button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => { setAnswersFor(r); const latest = r.approvedAnswers?.[0] || {}; setAnswerForm({ mainAnswer: latest.mainAnswer || r.expectedAnswer || "", keyPoints: toListText(latest.keyPoints), alternativeAnswers: toListText(latest.alternativeAnswers), incorrectInfo: latest.incorrectInfo || "", criteria: latest.criteria || "", requiredInfo: latest.requiredInfo || "", referenceDocs: latest.referenceDocs || "" }); }}>Approved answer</button>
+                      <button className={(r.pinned ? "border-amber-400 bg-amber-100 text-amber-900 " : "") + btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => togglePin(r)} title="Pinned questions are always included in new interviews">{r.pinned ? "📌 Pinned" : "📌 Pin"}</button>
                       <button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => openEdit(r)}>Edit</button>
                       <button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => toggleActive(r)}>{r.isActive ? "Deactivate" : "Activate"}</button>
                       <button className={btnDanger} onClick={() => remove(r)}>Delete</button>
@@ -171,6 +185,7 @@ export default function QuestionsPage() {
             <div className="sm:col-span-2"><Field label="Evaluation Criteria"><TextArea value={form.evaluationCriteria || ""} onChange={e => set("evaluationCriteria", e.target.value)} /></Field></div>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!form.isActive} onChange={e => set("isActive", e.target.checked)} className="h-4 w-4" /> Active</label>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!form.isApproved} onChange={e => set("isApproved", e.target.checked)} className="h-4 w-4" /> Approved for interviews</label>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!form.pinned} onChange={e => set("pinned", e.target.checked)} className="h-4 w-4" /> 📌 Pin — always include in new interviews</label>
           </div>
           <div className="mt-6 flex justify-end gap-2">
             <button type="button" className={btnSecondary} onClick={() => setModal(false)}>Cancel</button>
