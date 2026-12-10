@@ -11,12 +11,15 @@ export default function BrandLogo({
   size = 44,
   version = "",
   imgClassName = "",
+  wide = false,
 }: {
   size?: number;
   version?: string;
   fallbackText?: string;
   tileClassName?: string;
   imgClassName?: string;
+  /** Wide wordmark rendering: `size` is the width, height auto (for wide logos on the login page). */
+  wide?: boolean;
 }) {
   const [hidden, setHidden] = useState(false);
   if (hidden) return null;
@@ -30,7 +33,9 @@ export default function BrandLogo({
       src={src}
       alt="First Class Employment logo"
       className={imgClassName}
-      style={{ width: size, height: size, objectFit: "contain", borderRadius: 10, background: "#fff" }}
+      style={wide
+        ? { width: size, maxWidth: "100%", height: "auto", objectFit: "contain", borderRadius: 10, background: "transparent" }
+        : { width: size, height: size, objectFit: "contain", borderRadius: 10, background: "#fff" }}
       onError={() => setHidden(true)}
     />
   );

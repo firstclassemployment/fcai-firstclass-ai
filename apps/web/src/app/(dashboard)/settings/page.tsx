@@ -122,7 +122,7 @@ export default function SettingsPage() {
         <h3 className="mb-1 font-bold text-brand-900">Branding Logo</h3>
         <p className="mb-4 text-sm text-slate-500">Upload the First Class Employment logo once here (PNG/JPG/SVG/WebP, max 5 MB). It appears in the sidebar, login page, printed reports and the desktop app — replacing the default “FCE” letter tile everywhere. The desktop customiser can also sync a logo to here when you are signed in.</p>
         <div className="flex flex-wrap items-center gap-4">
-          <BrandLogo size={88} version={logoVersion} tileClassName="flex items-center justify-center rounded-xl bg-brand-700 font-black text-white" />
+          <BrandLogo wide size={200} version={logoVersion} />
           <div className="flex flex-wrap items-center gap-2">
             <input ref={logoInputRef} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" className="text-sm" />
             <button type="button" className={btnPrimary} disabled={logoBusy} onClick={uploadLogo}>{logoBusy ? "Working…" : "Upload logo"}</button>
