@@ -27,7 +27,7 @@ function NewInterviewPage() {
       apiGet("/api/countries?pageSize=100").catch(() => ({ items: [] })),
       apiGet("/api/users?pageSize=100").catch(() => ({ items: [] })),
     ]).then(([a, j, v, e, c, s]) => setLookups({ applicants: a.items || [], jobs: j.items || [], visas: v.items || [], employers: e.items || [], countries: c.items || [], staff: s.items || [] }));
-    apiGet("/api/questions?pageSize=100").then((d: any) => setPinOptions((d.items || []).filter((x: any) => x.isActive && x.isApproved))).catch(() => setPinOptions([]));
+    apiGet("/api/questions?pageSize=100").then((d: any) => setPinOptions((d.items || []).filter((x: any) => x.isActive && x.isApproved).sort((a: any, b: any) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)))).catch(() => setPinOptions([]));
   }, []);
 
   const set = (k: string, v: any) => {
@@ -94,7 +94,7 @@ function NewInterviewPage() {
               <Field label="Assigned Staff"><SelectInput value={form.assignedStaffId || ""} onChange={e => set("assignedStaffId", e.target.value)}><option value="">— Unassigned —</option>{lookups.staff.map((s: any) => <option key={s.id} value={s.id}>{s.fullName} ({s.role?.name || ""})</option>)}</SelectInput></Field>
             </div>
             <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
-              <p className="text-sm font-bold text-brand-900">📌 Pin specific questions for this interview <span className="font-normal text-slate-500">(optional — click to pin/unpin; pinned questions are asked right after the introduction, for this interview only)</span></p>
+              <p className="text-sm font-bold text-brand-900">📌 Pin specific questions for this interview <span className="font-normal text-slate-500">(optional — click to pin/unpin; pinned questions are asked on top — first, for this interview only)</span></p>
               <p className="mt-1 text-xs text-slate-500">Questions marked <strong>📌 Always pinned</strong> were pinned in the Question Bank and are included in every interview automatically. {pinSelected.length ? <strong className="text-brand-800">{pinSelected.length} question(s) pinned for this interview.</strong> : "Tick any questions below to force-include them here."}</p>
               <TextInput value={pinSearch} onChange={e => setPinSearch(e.target.value)} placeholder="Search questions to pin…" />
               <div className="mt-2 max-h-56 space-y-1 overflow-y-auto rounded-lg bg-white p-2">

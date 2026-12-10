@@ -77,7 +77,7 @@ async function selectFlowQuestions(interview: {
  * Final question selection = normal type flow, with pinned questions forced in:
  *  1) globally pinned questions (Question Bank 📌 — always asked), then
  *  2) questions clicked for this interview only (pinQuestionIds from the New Interview form).
- * Order: introduction first, then pinned/forced questions, then the normal flow (deduped), capped at `max`.
+ * Order: 📌 pinned/forced questions ON TOP (first), then introduction, then the normal flow (deduped), capped at `max`.
  * Only active + approved questions can be pinned/forced in.
  */
 export async function selectQuestions(interview: {
@@ -101,8 +101,9 @@ export async function selectQuestions(interview: {
     seen.add(q.id);
     out.push(q);
   };
-  if (intro) push(intro);
+  // Pinned questions on top — asked first, before the introduction and all other flow questions.
   for (const q of forced) push(q);
+  if (intro) push(intro);
   for (const q of flow) push(q);
   return out.slice(0, max);
 }

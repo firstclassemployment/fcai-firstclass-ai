@@ -2,7 +2,7 @@ import { prisma } from "../prisma";
 
 // Pinned questions are stored as a JSON id list in SystemSetting (key "pinnedQuestions")
 // so pinning works on every database (SQLite/Postgres/MySQL) with no schema migration.
-// Pinned = always included in new interviews (after the introduction), for every type.
+// Pinned = always included in new interviews, on top (asked first), for every type.
 const KEY = "pinnedQuestions";
 
 export async function getPinnedQuestionIds(): Promise<string[]> {

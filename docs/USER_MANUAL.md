@@ -23,7 +23,8 @@ Your sidebar only shows modules your role may use.
    (salary/hours/accommodation/duration), motivation and readiness to travel — plus occupation/employer/
    communication questions; it does not replace the embassy mock.
    **Pinned questions:** in **Question Bank**, click **📌 Pin** on any question to always include it in new
-   interviews (right after the introduction); click again to unpin. You can also click-pick questions in the
+   interviews — pinned questions stay on top (first in the Question Bank list and asked first in the interview);
+   click again to unpin. You can also click-pick questions in the
    *“Pin specific questions for this interview”* box on the New Interview form to force-include them for that
    interview only. Only active + approved questions can be pinned.
    Copy the secure link and send it to the applicant

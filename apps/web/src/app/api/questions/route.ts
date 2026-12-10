@@ -18,11 +18,32 @@ export async function GET(req: Request) {
     if (url.searchParams.get("isActive") !== null && url.searchParams.get("isActive")) where.isActive = url.searchParams.get("isActive") === "true";
     const pinnedIds = await getPinnedQuestionIds().catch(() => [] as string[]);
     if (url.searchParams.get("pinnedOnly") === "true") where.id = { in: pinnedIds.length ? pinnedIds : ["__none__"] };
-    const [items, total] = await Promise.all([
-      prisma.question.findMany({ where, skip, take: pageSize, orderBy: { createdAt: "asc" }, include: INCLUDE }),
-      prisma.question.count({ where }),
-    ]);
     const pinnedSet = new Set(pinnedIds);
+    // 📌 Pinned questions on top: pinned first (in pin order), then the rest by creation date — across all pages.
+    const sortPinnedFirst = (rows: any[]) => {
+      const rank = new Map(pinnedIds.map((id, i) => [id, i]));
+      return [...rows].sort((a, b) => {
+        const ra = rank.has(a.id) ? rank.get(a.id)! : Number.MAX_SAFE_INTEGER;
+        const rb = rank.has(b.id) ? rank.get(b.id)! : Number.MAX_SAFE_INTEGER;
+        if (ra !== rb) return ra - rb;
+        return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+      });
+    };
+    let items: any[]; let total: number;
+    if (pinnedIds.length && url.searchParams.get("pinnedOnly") !== "true") {
+      const [all, count] = await Promise.all([
+        prisma.question.findMany({ where, orderBy: { createdAt: "asc" }, include: INCLUDE }),
+        prisma.question.count({ where }),
+      ]);
+      total = count;
+      items = sortPinnedFirst(all).slice(skip, skip + pageSize);
+    } else {
+      [items, total] = await Promise.all([
+        prisma.question.findMany({ where, skip, take: pageSize, orderBy: { createdAt: "asc" }, include: INCLUDE }),
+        prisma.question.count({ where }),
+      ]);
+      if (pinnedIds.length) items = sortPinnedFirst(items);
+    }
     const annotated = items.map((i: any) => ({ ...i, pinned: pinnedSet.has(i.id) }));
     return ok({ items: annotated, total, page, pageSize, pinnedIds });
   } catch (e) { return handleError(e); }

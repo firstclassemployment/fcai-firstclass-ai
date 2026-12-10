@@ -111,7 +111,7 @@ export default function QuestionsPage() {
 
   return (
     <div>
-      <PageHeader title="Question Bank & Approved Answers" subtitle="Click 📌 Pin on any question to always include it in new interviews (after the introduction). Semantic evaluation compares MEANING against approved key points — never exact wording. AI drafts require human approval."
+      <PageHeader title="Question Bank & Approved Answers" subtitle="Click 📌 Pin on any question to always include it in new interviews — pinned questions stay on top (first in the list and asked first). Semantic evaluation compares MEANING against approved key points — never exact wording. AI drafts require human approval."
         actions={<>
           <SearchBar value={q} onChange={v => { setQ(v); setPage(1); }} placeholder="Search questions…" />
           <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700">
