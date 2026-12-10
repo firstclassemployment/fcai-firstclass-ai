@@ -24,9 +24,9 @@ export default function LoginPage() {
       <div className="w-full max-w-md">
         <div className="mb-6 text-center text-white">
           <div className="mb-3 flex justify-center"><BrandLogo size={64} tileClassName="flex items-center justify-center rounded-2xl bg-gold font-black text-brand-900 shadow-lg" /></div>
-          <h1 className="text-2xl font-bold">FCAI – First Class AI</h1>
+          <h1 className="text-2xl font-bold">First Class AI</h1>
           <p className="mt-1 text-sm text-brand-100">First Class Employment (Private) Limited · Sri Lanka</p>
-          <p className="text-xs text-brand-100/70">AI Embassy Mock Interview &amp; Recruitment Management Platform</p>
+          <p className="text-xs text-brand-100/70">AI Interview &amp; Recruitment Management Platform</p>
         </div>
         <form onSubmit={submit} className="rounded-2xl bg-white p-6 shadow-2xl">
           <h2 className="mb-4 text-lg font-bold text-brand-900">Staff sign in</h2>
@@ -42,6 +42,7 @@ export default function LoginPage() {
           <button disabled={busy} className="w-full rounded-lg bg-brand-600 py-2.5 text-sm font-bold text-white hover:bg-brand-500 disabled:opacity-50">
             {busy ? "Signing in…" : "Sign in to FCAI"}
           </button>
+          <p className="mt-3 text-center text-xs font-semibold text-slate-500">Sign-In Restricted to Authorized Staff Only</p>
         </form>
       </div>
     </main>
