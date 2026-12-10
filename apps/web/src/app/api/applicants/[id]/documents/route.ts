@@ -5,12 +5,14 @@ import { audit } from "@/lib/auth";
 import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 // Secure private document upload: stored under STORAGE_LOCAL_PATH (never public), staff-only download via /api/applicants/[id]/documents/[docId]
+const ALLOWED_TYPES = new Set(["CV", "PASSPORT_BIO", "CONTRACT", "PCC", "MEDICAL", "WORK_PERMIT", "EDUCATION", "PROFESSIONAL_CERT", "EXPERIENCE_LETTER", "OTHER"]);
 export async function POST(req: Request, ctx: { params: { id: string } }) {
   try {
     const u = await guard("applicants:manage");
     const form = await req.formData();
     const file = form.get("file") as File | null;
-    const type = String(form.get("type") || "OTHER");
+    const type = String(form.get("type") || "OTHER").toUpperCase();
+    if (!ALLOWED_TYPES.has(type)) return ok({ success: false, error: `Invalid document type "${type}". Allowed: ${Array.from(ALLOWED_TYPES).join(", ")}` }, 400);
     if (!file) return ok({ error: "No file" }, 400);
     if (file.size > 15 * 1024 * 1024) return ok({ error: "File exceeds 15MB limit" }, 400);
     const dir = path.join(process.cwd(), process.env.STORAGE_LOCAL_PATH || "./uploads", "applicants", ctx.params.id);

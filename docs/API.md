@@ -25,7 +25,7 @@ WordPress APIs require header `X-FCAI-API-Key: <WORDPRESS_API_KEY>`.
 | Path | Notes |
 |---|---|
 | `GET/POST /api/applicants`, `GET/PUT/DELETE /api/applicants/[id]` | `applicants:manage` to write. Passport masked unless `applicantpassport`. Auto code `APP-000001`. |
-| `POST /api/applicants/[id]/documents` (multipart `file,type`) | Private upload (≤15 MB) under `STORAGE_LOCAL_PATH/applicants/…`; never public. |
+| `POST /api/applicants/[id]/documents` (multipart `file,type`) | Private upload (≤15 MB) under `STORAGE_LOCAL_PATH/applicants/…`; never public. `type` allowlist: `CV, PASSPORT_BIO, CONTRACT, PCC, MEDICAL, WORK_PERMIT, EDUCATION, PROFESSIONAL_CERT, EXPERIENCE_LETTER, OTHER` (others → 400). |
 | `GET /api/applicants/[id]/documents/[docId]` | Staff download stream (`applicants:manage`). |
 
 ## Questions & approved answers

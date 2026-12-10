@@ -36,6 +36,24 @@ export function parseList(v: unknown): string[] {
   if (typeof v === "string") return v.split(/\n|;/).map(x => x.trim()).filter(Boolean);
   return [];
 }
+// Applicant document categories (upload types). Keep in sync with the API allowlist.
+export const DOCUMENT_TYPES = [
+  { value: "CV", label: "CV" },
+  { value: "PASSPORT_BIO", label: "Passport Bio Page" },
+  { value: "CONTRACT", label: "Contract" },
+  { value: "PCC", label: "PCC (Police Clearance)" },
+  { value: "MEDICAL", label: "Medical" },
+  { value: "WORK_PERMIT", label: "Work Permit" },
+  { value: "EDUCATION", label: "Education Certificates" },
+  { value: "PROFESSIONAL_CERT", label: "Professional Certificates" },
+  { value: "EXPERIENCE_LETTER", label: "Experience Letters" },
+  { value: "OTHER", label: "Other" },
+] as const;
+export const REQUIRED_DOCUMENT_TYPES = ["CV", "PASSPORT_BIO", "CONTRACT", "PCC", "MEDICAL", "WORK_PERMIT"] as const;
+export function docTypeLabel(t?: string | null): string {
+  return DOCUMENT_TYPES.find((d) => d.value === t)?.label || t || "Other";
+}
+
 export function scoreColor(score?: number | null): string {
   if (score === null || score === undefined) return "bg-slate-200 text-slate-600";
   if (score >= 70) return "bg-emerald-100 text-emerald-800";

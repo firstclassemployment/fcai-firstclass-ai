@@ -12,7 +12,9 @@ Your sidebar only shows modules your role may use.
 1. **Set up reference data once:** Countries (embassy, documents, procedures — verify and edit the seeded text) →
    Employers → Occupations & Jobs (the job drives Sarah's questions) → Visa Categories.
 2. **Applicants → New Applicant:** personal, passport, position/job, experience, skills. Upload documents on the
-   applicant page (CV, passport bio page, certificates…).
+   applicant page (CV, passport bio page, **Contract, PCC, Medical, Work Permit**, education/professional
+   certificates, experience letters — the profile also shows a required-documents checklist for
+   CV / Passport Bio / Contract / PCC / Medical / Work Permit).
 3. **New Interview:** pick applicant + job; optionally override employer/country/visa, type
    (Embassy Mock / Employer / Technical / Communication / Practice), mode (Assessment = no coaching, scores hidden;
    Practice = feedback shown), language, schedule, assigned staff. Copy the secure link and send it to the applicant

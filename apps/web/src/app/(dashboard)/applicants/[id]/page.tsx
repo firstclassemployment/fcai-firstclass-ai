@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { apiGet, apiPost, apiPut, fmtDate, parseList } from "@/lib/client";
+import { apiGet, apiPost, apiPut, fmtDate, parseList, DOCUMENT_TYPES, REQUIRED_DOCUMENT_TYPES, docTypeLabel } from "@/lib/client";
 import { PageHeader, Card, Field, TextInput, TextArea, SelectInput, FormError, Loading, Alert, Badge, ScoreBadge, btnPrimary, btnSecondary } from "@/components/ui";
 
 export default function ApplicantDetailPage() {
@@ -118,11 +118,20 @@ export default function ApplicantDetailPage() {
           <div className="space-y-6">
             <Card className="p-6">
               <h3 className="mb-3 font-bold text-brand-900">Documents <span className="text-xs font-normal text-slate-400">(private storage, staff download only)</span></h3>
+              <div className="mb-3">
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-slate-400">Required documents checklist</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {REQUIRED_DOCUMENT_TYPES.map((t) => {
+                    const present = (a.documents || []).some((d: any) => d.type === t);
+                    return <span key={t} className={`rounded-full px-2.5 py-1 text-xs font-semibold ${present ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"}`}>{present ? "✓ " : "○ "}{docTypeLabel(t)}</span>;
+                  })}
+                </div>
+              </div>
               {(a.documents || []).length === 0 ? <p className="text-sm text-slate-400">No documents uploaded yet.</p> : (
                 <ul className="divide-y text-sm">
                   {(a.documents || []).map((d: any) => (
                     <li key={d.id} className="flex items-center justify-between py-2.5">
-                      <span><span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold">{d.type}</span> <a className="font-medium text-brand-700 hover:underline" href={`/api/applicants/${a.id}/documents/${d.id}`}>{d.fileName}</a><span className="block text-xs text-slate-400">{fmtDate(d.createdAt)} · {d.sizeBytes ? `${Math.round(d.sizeBytes / 1024)} KB` : ""}</span></span>
+                      <span><span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-semibold">{docTypeLabel(d.type)}</span> <a className="font-medium text-brand-700 hover:underline" href={`/api/applicants/${a.id}/documents/${d.id}`}>{d.fileName}</a><span className="block text-xs text-slate-400">{fmtDate(d.createdAt)} · {d.sizeBytes ? `${Math.round(d.sizeBytes / 1024)} KB` : ""}</span></span>
                     </li>
                   ))}
                 </ul>
@@ -130,7 +139,7 @@ export default function ApplicantDetailPage() {
               <div className="mt-4 flex flex-wrap items-end gap-2 border-t pt-4">
                 <Field label="Document type">
                   <SelectInput value={docType} onChange={e => setDocType(e.target.value)}>
-                    {["CV","PASSPORT_BIO","EDUCATION","PROFESSIONAL_CERT","EXPERIENCE_LETTER","OTHER"].map(t => <option key={t}>{t}</option>)}
+                    {DOCUMENT_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
                   </SelectInput>
                 </Field>
                 <input ref={fileRef} type="file" className="text-sm" />
