@@ -21,12 +21,12 @@ apps/web/prisma/dev.db
 # downloaded tooling binaries (e.g. cloudflared)
 tools/
 
-# desktop update feed artifacts are built locally and copied to the server (not committed)
-apps/web/desktop-updates/*
-!apps/web/desktop-updates/.gitkeep
+# desktop update feed artifacts ARE committed so Hostinger auto-deploy publishes them
+# (each release replaces latest.yml/FCAI-Setup.exe/FCAI-Setup.exe.blockmap in apps/web/desktop-updates/)
 
 # installers & packages (deliverables are copied to the project root)
 *.exe
+!apps/web/desktop-updates/FCAI-Setup.exe
 wordpress-plugin/*.zip
 
 # misc
