@@ -56,7 +56,7 @@ const recId = u0.j.data?.id;
 const expected = Buffer.concat([p0, p1, p2]);
 check("totalBytes accumulates", u2.j.data?.totalBytes === expected.length, `total=${u2.j.data?.totalBytes} expected=${expected.length}`);
 
-const detail = (await reqJ(`/api/interviews/${interviewId}`)).j.data;
+const detail = (await reqJ(`/api/interviews/${interviewId}`)).j.data || {};
 check("detail shows ONE recording", (detail.recordings?.length || 0) === 1, `count=${detail.recordings?.length}`);
 check("single file path interview-<ref>.webm", String(detail.recordings?.[0]?.filePath || "").endsWith(`interview-${reference}.webm`), `path=${detail.recordings?.[0]?.filePath}`);
 
@@ -75,7 +75,7 @@ fd.append("file", new Blob(["legacy-single-file"], { type: "video/webm" }), "leg
 fd.append("type", "VIDEO"); fd.append("consent", "true");
 const leg = await reqJ(`/api/applicant/${reference}/recording`, { method: "POST", body: fd, raw: true, headers: { "x-interview-token": token } });
 check("legacy upload still works", leg.status === 201 && !!leg.j.data?.id, `status=${leg.status}`);
-const detail2 = (await reqJ(`/api/interviews/${interviewId}`)).j.data;
+const detail2 = (await reqJ(`/api/interviews/${interviewId}`)).j.data || {};
 check("legacy adds a second row (back-compat)", (detail2.recordings?.length || 0) === 2, `count=${detail2.recordings?.length}`);
 
 // Missing recording -> clean 404 (not 500)
