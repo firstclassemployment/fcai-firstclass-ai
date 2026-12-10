@@ -35,6 +35,7 @@ export default function App() {
   const [checkUpdates, setCheckUpdates] = useState(false);
   const [showMenuBar, setShowMenuBar] = useState(true);
   const [autoSubmitVoice, setAutoSubmitVoice] = useState(true);
+  const [autoSubmitPauseSec, setAutoSubmitPauseSec] = useState(10);
   const [ttsEnabled, setTtsEnabled] = useState(true);
   const [showTtsControls, setShowTtsControls] = useState(true);
   const [accent, setAccent] = useState(DEFAULT_ACCENT);
@@ -59,6 +60,7 @@ export default function App() {
     setCheckUpdates(c?.checkUpdates === true);
     if (typeof c?.showMenuBar === "boolean") setShowMenuBar(c.showMenuBar);
     if (typeof c?.autoSubmitVoice === "boolean") setAutoSubmitVoice(c.autoSubmitVoice);
+    if (typeof c?.autoSubmitPauseSec === "number") setAutoSubmitPauseSec(Math.min(30, Math.max(3, c.autoSubmitPauseSec)));
     if (typeof c?.ttsEnabled === "boolean") setTtsEnabled(c.ttsEnabled);
     if (typeof c?.showTtsControls === "boolean") setShowTtsControls(c.showTtsControls);
     if (typeof c?.accentColor === "string" && /^#[0-9a-fA-F]{6}$/.test(c.accentColor)) setAccent(c.accentColor);
@@ -84,7 +86,7 @@ export default function App() {
   }, []);
 
   async function persist(): Promise<boolean> {
-    const saved = await bridge?.saveConfig({ serverUrl: url.trim(), openDirectly, checkUpdates, accentColor: accent, showMenuBar, updateFeedUrl: updateFeedUrl.trim(), autoSubmitVoice, ttsEnabled, showTtsControls });
+    const saved = await bridge?.saveConfig({ serverUrl: url.trim(), openDirectly, checkUpdates, accentColor: accent, showMenuBar, updateFeedUrl: updateFeedUrl.trim(), autoSubmitVoice, autoSubmitPauseSec, ttsEnabled, showTtsControls });
     if (saved && !saved.ok) { setErr(saved.error || "Could not save settings."); return false; }
     if (saved) applyConfig(saved);
     return true;
@@ -224,6 +226,11 @@ export default function App() {
             hint="Shows the FCAI / Edit / View menu at the top of the window. Turn off for a full-screen look; press Alt to reveal it, or use Ctrl + , for Settings." />
           <Toggle checked={autoSubmitVoice} onChange={setAutoSubmitVoice} accent={accent} label="Auto-submit voice answers in interviews (default ON)"
             hint="On this PC: when an applicant finishes speaking (pause), Sarah recognises the answer and moves to the next question automatically — no Submit tap needed. Turn off to always require the manual Submit button. FCAI Settings (web) has the same dashboard default." />
+          <div style={{ padding: "12px 0", borderBottom: "1px solid #e2e8f0" }}>
+            <label style={{ display: "block", fontSize: 14, fontWeight: 700, color: "#1e293b", marginBottom: 4 }}>Voice pause before auto-send (seconds, default 10)</label>
+            <input type="number" min={3} max={30} value={autoSubmitPauseSec} onChange={e => setAutoSubmitPauseSec(Math.min(30, Math.max(3, Number(e.target.value) || 10)))} style={{ ...input, maxWidth: 140 }} />
+            <div style={{ fontSize: 12, color: "#64748b", marginTop: 6 }}>On this PC: Sarah waits for this full silence gap — every word resets it, so she never jumps in mid-answer (applicants can pause 8–10 seconds between words while thinking). FCAI Settings (web) has the same dashboard default.</div>
+          </div>
           <Toggle checked={ttsEnabled} onChange={setTtsEnabled} accent={accent} label="Sarah text-to-speech voice (default ON)"
             hint="Controls whether Sarah speaks questions aloud in the interview on this PC. Applicants can also mute locally during the interview." />
           <Toggle checked={showTtsControls} onChange={setShowTtsControls} accent={accent} label="Show text-to-speech controls (default ON)"

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, Suspense} from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import BrandLogo from "@/components/BrandLogo";
+import SarahAvatar from "@/components/SarahAvatar";
 
 /*
  * FCAI Applicant Interview Portal
@@ -57,6 +58,8 @@ function ApplicantInterviewPage() {
   // Interview behaviour prefs (server dashboard defaults + this-device overrides):
   // auto-submit voice answers when speech pauses, Sarah TTS on/off, show/hide TTS controls.
   const [autoSubmit, setAutoSubmit] = useState(true);
+  const [autoPauseSec, setAutoPauseSec] = useState(10);
+  const [autoWaitSec, setAutoWaitSec] = useState<number | null>(null);
   const [ttsEnabled, setTtsEnabled] = useState(true);
   const [showTtsControls, setShowTtsControls] = useState(true);
   const autoRef = useRef(true);
@@ -65,6 +68,10 @@ function ApplicantInterviewPage() {
   const draftRef = useRef("");
   const currentQRef = useRef<{ order: number; text: string } | null>(null);
   const autoTimerRef = useRef<number | undefined>(undefined);
+  const autoTickRef = useRef<number | undefined>(undefined);
+  const autoPauseMsRef = useRef(10000);
+  const lastSpeechAtRef = useRef(0);
+  const autoDeadlineRef = useRef(0);
   const submitAnswerRef = useRef<(textOverride?: string) => Promise<void>>(async () => undefined);
   const recordingWantedRef = useRef(false);
   useEffect(() => { autoRef.current = autoSubmit; }, [autoSubmit]);
@@ -72,19 +79,42 @@ function ApplicantInterviewPage() {
   useEffect(() => { busyRef.current = busy; }, [busy]);
   useEffect(() => { draftRef.current = draft; }, [draft]);
   useEffect(() => { currentQRef.current = currentQ; }, [currentQ]);
-  function savePrefs(partial: Record<string, boolean>) {
+  function savePrefs(partial: Record<string, boolean | number>) {
     try {
       const cur = JSON.parse(localStorage.getItem("fcaiInterviewPrefs") || "{}");
       localStorage.setItem("fcaiInterviewPrefs", JSON.stringify({ ...cur, ...partial }));
     } catch { /* storage unavailable */ }
   }
-  function scheduleAutoSubmit() {
-    if (!autoRef.current) return;
+  function clearAutoWait() {
     window.clearTimeout(autoTimerRef.current);
+    window.clearInterval(autoTickRef.current);
+    autoDeadlineRef.current = 0;
+    setAutoWaitSec(null);
+  }
+  /**
+   * Auto-send ONLY after a long, uninterrupted silence gap (default 10 seconds —
+   * configurable in Settings, clamped 3–30s). Every recognised word/sound resets
+   * the gap, so Sarah never jumps in mid-answer: applicants can pause 8–10 seconds
+   * between words while thinking. The check re-verifies elapsed silence before sending.
+   */
+  function scheduleAutoSubmit() {
+    if (!autoRef.current || busyRef.current) return;
+    if (!lastSpeechAtRef.current) lastSpeechAtRef.current = Date.now();
+    window.clearTimeout(autoTimerRef.current);
+    window.clearInterval(autoTickRef.current);
+    const pauseMs = autoPauseMsRef.current;
+    autoDeadlineRef.current = lastSpeechAtRef.current + pauseMs;
+    const tick = () => setAutoWaitSec(Math.max(0, Math.ceil((autoDeadlineRef.current - Date.now()) / 1000)));
+    tick();
+    autoTickRef.current = window.setInterval(tick, 250);
+    const remaining = Math.max(0, autoDeadlineRef.current - Date.now());
     autoTimerRef.current = window.setTimeout(() => {
+      // Re-verify: new words may have arrived (timer reset normally handles this, double-check anyway)
+      if (Date.now() - lastSpeechAtRef.current < autoPauseMsRef.current) { scheduleAutoSubmit(); return; }
+      clearAutoWait();
       const text = draftRef.current.trim();
       if (text && !busyRef.current && currentQRef.current) void submitAnswerRef.current(text);
-    }, 1400);
+    }, remaining);
   }
 
   useEffect(() => {
@@ -129,7 +159,9 @@ function ApplicantInterviewPage() {
     try {
       const rec = new SR();
       rec.lang = LANG_CODES[info?.language] || "en-US";
-      rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+      // Continuous listening: recognition must NOT end on a short mid-answer pause.
+      // Auto-send is governed solely by the long silence gap in scheduleAutoSubmit().
+      rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
       rec.onresult = (e: any) => {
         let final = "", interim = "";
         for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -137,16 +169,26 @@ function ApplicantInterviewPage() {
           else interim += e.results[i][0].transcript;
         }
         setDraft(prev => (final ? (prev ? prev.replace(/\s*$/, " ") : "") + final : interim || prev));
+        lastSpeechAtRef.current = Date.now(); // every word resets the silence gap
         scheduleAutoSubmit();
       };
-      rec.onend = () => { setListening(false); scheduleAutoSubmit(); };
+      rec.onend = () => {
+        setListening(false);
+        // Ignore ends caused by OUR stopListening()/submit (recognitionRef already detached there)
+        if (recognitionRef.current === rec) scheduleAutoSubmit();
+      };
       rec.onerror = () => setListening(false);
       recognitionRef.current = rec;
       rec.start(); setListening(true);
     } catch { setErr("Could not start the microphone listener. Please type your answer."); }
   }, [info?.language]);
 
-  const stopListening = () => { try { recognitionRef.current?.stop(); } catch {} setListening(false); };
+  const stopListening = () => {
+    const rec = recognitionRef.current;
+    recognitionRef.current = null; // detach first so its onend cannot re-arm auto-send
+    try { rec?.stop(); } catch {}
+    setListening(false);
+  };
 
   async function verify(ev: React.FormEvent) {
     ev.preventDefault(); setErr(""); setBusy(true);
@@ -216,9 +258,11 @@ function ApplicantInterviewPage() {
       const d = await api(`/api/applicant/${ref}/start`);
       // Behaviour prefs: dashboard defaults from server, overridden by this device's saved choices.
       {
-        let prefs: any = { autoSubmitVoice: true, ttsEnabled: true, showTtsControls: true, ...(d.interviewSettings || {}) };
+        let prefs: any = { autoSubmitVoice: true, autoSubmitPauseSec: 10, ttsEnabled: true, showTtsControls: true, ...(d.interviewSettings || {}) };
         try { const raw = localStorage.getItem("fcaiInterviewPrefs"); if (raw) prefs = { ...prefs, ...JSON.parse(raw) }; } catch { /* defaults */ }
         setAutoSubmit(prefs.autoSubmitVoice !== false); autoRef.current = prefs.autoSubmitVoice !== false;
+        const pauseSec = Math.min(30, Math.max(3, Number(prefs.autoSubmitPauseSec) || 10));
+        setAutoPauseSec(pauseSec); autoPauseMsRef.current = pauseSec * 1000;
         setTtsEnabled(prefs.ttsEnabled !== false); ttsRef.current = prefs.ttsEnabled !== false;
         setShowTtsControls(prefs.showTtsControls !== false);
       }
@@ -264,7 +308,7 @@ function ApplicantInterviewPage() {
     const answer = (textOverride ?? draftRef.current).trim();
     const q = currentQRef.current || currentQ;
     if (!answer || !q) return;
-    window.clearTimeout(autoTimerRef.current);
+    clearAutoWait();
     stopListening(); stopSpeaking();
     setBusy(true); busyRef.current = true; setErr(""); setPracticeFeedback(null);
     void flushRecordingChunk(); // upload this answer's recording in parallel — never blocks the conversation/confirmation
@@ -335,7 +379,7 @@ function ApplicantInterviewPage() {
 
   async function endNow() {
     if (!confirm("End the interview now? Your answers so far will be submitted for evaluation.")) return;
-    window.clearTimeout(autoTimerRef.current);
+    clearAutoWait();
     stopListening(); stopSpeaking();
     await finishInterview();
   }
@@ -433,13 +477,13 @@ function ApplicantInterviewPage() {
             <div className="relative bg-gradient-to-br from-brand-800 to-brand-900 px-6 pb-16 pt-6 text-white">
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-4">
-                  <div className={`flex h-20 w-20 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-amber-200 to-gold text-3xl font-black text-brand-900 shadow-lg ${speaking ? "sarah-speaking" : ""}`}>S</div>
+                  <div className={`shrink-0 ${speaking ? "sarah-speaking" : ""}`}><SarahAvatar size={80} /></div>
                   <div>
                     <p className="text-lg font-bold leading-tight">Sarah</p>
                     <p className="text-xs text-brand-100/90">AI Interviewer · First Class Employment <span className="rounded bg-white/15 px-1.5 py-0.5">virtual assistant</span></p>
                     <p className="mt-1 flex items-center gap-2 text-xs">
                       {speaking && <span className="flex items-end gap-0.5">{[0,1,2,3].map(i => <span key={i} className="wave-bar w-1 rounded bg-gold" style={{ animationDelay: `${i * 0.12}s` }} />)}</span>}
-                      {speaking ? "Sarah is speaking…" : listening ? "Listening to you…" : "Ready"}
+                      {speaking ? "Sarah is speaking…" : listening ? (autoSubmit && autoWaitSec !== null ? `Listening to you… (sends after ${autoWaitSec}s of silence)` : "Listening to you… take your time") : "Ready"}
                     </p>
                   </div>
                 </div>
@@ -491,8 +535,8 @@ function ApplicantInterviewPage() {
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
                 <label className="flex cursor-pointer items-center gap-2 font-medium">
-                  <input type="checkbox" checked={autoSubmit} onChange={e => { const v = e.target.checked; setAutoSubmit(v); autoRef.current = v; savePrefs({ autoSubmitVoice: v }); if (v) scheduleAutoSubmit(); }} className="h-4 w-4" />
-                  Auto-send when I finish speaking {autoSubmit ? "(on)" : "(off — tap Submit yourself)"}
+                  <input type="checkbox" checked={autoSubmit} onChange={e => { const v = e.target.checked; setAutoSubmit(v); autoRef.current = v; savePrefs({ autoSubmitVoice: v }); if (v) { lastSpeechAtRef.current = Date.now(); scheduleAutoSubmit(); } else clearAutoWait(); }} className="h-4 w-4" />
+                  Auto-send when I finish speaking {autoSubmit ? `(on — after about ${autoPauseSec}s pause)` : "(off — tap Submit yourself)"}
                 </label>
                 {showTtsControls && (
                   <label className="flex cursor-pointer items-center gap-2 font-medium">
@@ -501,7 +545,7 @@ function ApplicantInterviewPage() {
                   </label>
                 )}
               </div>
-              <p className="mt-2 text-xs text-slate-400">{recording ? "● Recording in progress (consented)" : consent ? "Recording will start shortly" : "No recording (consent not given) — answers are still submitted."} · Voice in Chrome/Edge works best; typing always works. {autoSubmit ? "Just finish speaking and pause — your answer sends automatically." : ""}</p>
+              <p className="mt-2 text-xs text-slate-400">{recording ? "● Recording in progress (consented)" : consent ? "Recording will start shortly" : "No recording (consent not given) — answers are still submitted."} · Voice in Chrome/Edge works best; typing always works. {autoSubmit ? `Take your time: Sarah waits for a full ${autoPauseSec}-second pause (even between words) before sending — just finish speaking and pause, and your answer sends automatically. Tap Submit any time to send sooner.` : ""}</p>
 
               {transcript.length > 0 && (
                 <details className="mt-4 rounded-xl border border-slate-200 p-4 text-sm">

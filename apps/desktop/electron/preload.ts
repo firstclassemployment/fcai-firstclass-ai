@@ -7,7 +7,7 @@ import { contextBridge, ipcRenderer } from "electron";
  */
 contextBridge.exposeInMainWorld("fcaiDesktop", {
   getConfig: () => ipcRenderer.invoke("fcai:get-config"),
-  saveConfig: (settings: { serverUrl: string; openDirectly: boolean; checkUpdates: boolean; accentColor?: string; showMenuBar?: boolean; updateFeedUrl?: string; autoSubmitVoice?: boolean; ttsEnabled?: boolean; showTtsControls?: boolean }) =>
+  saveConfig: (settings: { serverUrl: string; openDirectly: boolean; checkUpdates: boolean; accentColor?: string; showMenuBar?: boolean; updateFeedUrl?: string; autoSubmitVoice?: boolean; autoSubmitPauseSec?: number; ttsEnabled?: boolean; showTtsControls?: boolean }) =>
     ipcRenderer.invoke("fcai:save-config", settings),
   resetConfig: () => ipcRenderer.invoke("fcai:reset-config"),
   chooseLogo: () => ipcRenderer.invoke("fcai:choose-logo"),

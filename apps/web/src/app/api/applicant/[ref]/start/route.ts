@@ -13,7 +13,7 @@ export async function POST(req: Request, ctx: { params: { ref: string } }) {
     else await prisma.interview.update({ where: { id: interview.id }, data: { status: "IN_PROGRESS" } });
     const opening = sarahOpening(interview);
     const first = interview.questions[0];
-    let interviewSettings = { autoSubmitVoice: true, ttsEnabled: true, showTtsControls: true };
+    let interviewSettings = { autoSubmitVoice: true, autoSubmitPauseSec: 10, ttsEnabled: true, showTtsControls: true };
     const setting = await prisma.systemSetting.findUnique({ where: { key: "interview" } });
     if (setting) { try { interviewSettings = { ...interviewSettings, ...JSON.parse(setting.value) }; } catch { /* defaults */ } }
     return ok({

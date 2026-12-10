@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet, apiPut, apiDelete } from "@/lib/client";
 import { PageHeader, Card, Field, TextInput, TextArea, FormError, Loading, btnPrimary, btnSecondary, Alert, Badge } from "@/components/ui";
 import BrandLogo from "@/components/BrandLogo";
+import SarahAvatar from "@/components/SarahAvatar";
 
 export default function SettingsPage() {
   const [data, setData] = useState<any>(null);
@@ -14,6 +15,9 @@ export default function SettingsPage() {
   const [logoVersion, setLogoVersion] = useState("");
   const [logoBusy, setLogoBusy] = useState(false);
   const logoInputRef = useRef<HTMLInputElement>(null);
+  const [avatarVersion, setAvatarVersion] = useState("");
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
 
   async function uploadLogo() {
     const file = logoInputRef.current?.files?.[0];
@@ -38,6 +42,31 @@ export default function SettingsPage() {
       setMsg("Branding logo removed — the default FCE tile is shown again.");
     } catch (e: any) { setErr(e.message); }
     setLogoBusy(false);
+  }
+
+  async function uploadSarahAvatar() {
+    const file = avatarInputRef.current?.files?.[0];
+    if (!file) return;
+    setAvatarBusy(true); setErr(""); setMsg("");
+    try {
+      const fd = new FormData(); fd.append("file", file);
+      const res = await fetch("/api/settings/sarah-avatar", { method: "POST", body: fd, credentials: "same-origin" });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok || j.success === false) throw new Error(j.error || "Sarah image upload failed");
+      setAvatarVersion(String(Date.now()));
+      setMsg("Sarah's profile image saved ✓ — it now appears beside Sarah's name on the applicant interview screen.");
+      if (avatarInputRef.current) avatarInputRef.current.value = "";
+    } catch (e: any) { setErr(e.message); }
+    setAvatarBusy(false);
+  }
+  async function removeSarahAvatar() {
+    setAvatarBusy(true); setErr(""); setMsg("");
+    try {
+      await apiDelete("/api/settings/sarah-avatar");
+      setAvatarVersion(String(Date.now()));
+      setMsg("Sarah's profile image removed — the default gold “S” circle is shown again.");
+    } catch (e: any) { setErr(e.message); }
+    setAvatarBusy(false);
   }
 
   const load = useCallback(async () => {
@@ -102,6 +131,19 @@ export default function SettingsPage() {
         </div>
       </Card>
 
+      <Card className="mb-6 p-6">
+        <h3 className="mb-1 font-bold text-brand-900">Sarah Profile Image</h3>
+        <p className="mb-4 text-sm text-slate-500">Upload Sarah&apos;s profile picture once here (PNG/JPG/WebP, max 5 MB — a square or portrait image works best). It appears beside Sarah&apos;s name on the applicant&apos;s interview screen, on web and in the desktop app. If none is uploaded, the default gold “S” circle is shown. Sarah remains clearly labelled as a virtual AI interviewer.</p>
+        <div className="flex flex-wrap items-center gap-4">
+          <SarahAvatar size={88} version={avatarVersion} />
+          <div className="flex flex-wrap items-center gap-2">
+            <input ref={avatarInputRef} type="file" accept="image/png,image/jpeg,image/webp" className="text-sm" />
+            <button type="button" className={btnPrimary} disabled={avatarBusy} onClick={uploadSarahAvatar}>{avatarBusy ? "Working…" : "Upload Sarah image"}</button>
+            <button type="button" className={btnSecondary} disabled={avatarBusy} onClick={removeSarahAvatar}>Remove image</button>
+          </div>
+        </div>
+      </Card>
+
       <form onSubmit={save}>
         <Card className="mb-6 p-6">
           <h3 className="mb-1 font-bold text-brand-900">Scoring Weights (total must = 100)</h3>
@@ -128,11 +170,12 @@ export default function SettingsPage() {
             <Field label="Link validity (hours)"><TextInput type="number" value={interview.linkTtlHours ?? ""} onChange={e => setInterview({ ...interview, linkTtlHours: Number(e.target.value) })} /></Field>
             <Field label="Max questions"><TextInput type="number" value={interview.maxQuestions ?? ""} onChange={e => setInterview({ ...interview, maxQuestions: Number(e.target.value) })} /></Field>
             <Field label="Pass mark (/100, advisory)"><TextInput type="number" value={interview.passMark ?? ""} onChange={e => setInterview({ ...interview, passMark: Number(e.target.value) })} /></Field>
+            <Field label="Voice pause before auto-send (seconds)"><TextInput type="number" min={3} max={30} value={interview.autoSubmitPauseSec ?? 10} onChange={e => setInterview({ ...interview, autoSubmitPauseSec: Number(e.target.value) })} /></Field>
           </div>
           <div className="mt-4 space-y-3">
             <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-slate-50 px-4 py-3">
               <input type="checkbox" checked={interview.autoSubmitVoice !== false} onChange={e => setInterview({ ...interview, autoSubmitVoice: e.target.checked })} className="mt-0.5 h-4 w-4" />
-              <span className="text-sm"><strong>Auto-submit voice answers (default ON)</strong><span className="block text-xs text-slate-500">When on, the AI interviewer recognises when the applicant finishes speaking (pause) and sends the answer automatically — no Submit tap needed. Turn off only if you want applicants to always press Submit themselves. Applicants can also toggle this on their own device during the interview.</span></span>
+              <span className="text-sm"><strong>Auto-submit voice answers (default ON)</strong><span className="block text-xs text-slate-500">When on, Sarah sends the answer automatically only after the full silence pause above (default 10 seconds — every word resets the pause, so she never jumps in mid-answer; applicants can pause 8–10 seconds between words while thinking). Turn off only if you want applicants to always press Submit themselves. Applicants can also toggle this on their own device during the interview.</span></span>
             </label>
             <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-slate-50 px-4 py-3">
               <input type="checkbox" checked={interview.ttsEnabled !== false} onChange={e => setInterview({ ...interview, ttsEnabled: e.target.checked })} className="mt-0.5 h-4 w-4" />
@@ -143,7 +186,7 @@ export default function SettingsPage() {
               <span className="text-sm"><strong>Show text-to-speech controls (default ON)</strong><span className="block text-xs text-slate-500">Shows the Voice on/off and “Stop Sarah” controls in the applicant interview screen. Turn off to hide those controls (voice setting above still applies).</span></span>
             </label>
           </div>
-          <p className="mt-2 text-xs text-slate-400">Note: link TTL env <code>INTERVIEW_TOKEN_TTL_HOURS</code> takes effect at creation time; restart after changing .env. The desktop app’s own Settings screen can also override these three options on that PC (they then win over these dashboard defaults on that device).</p>
+          <p className="mt-2 text-xs text-slate-400">Note: link TTL env <code>INTERVIEW_TOKEN_TTL_HOURS</code> takes effect at creation time; restart after changing .env. The desktop app’s own Settings screen can also override these options on that PC (they then win over these dashboard defaults on that device).</p>
         </Card>
 
         <button className={btnPrimary}>Save settings</button>
