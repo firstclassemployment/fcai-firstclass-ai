@@ -132,6 +132,8 @@ export default function InterviewDetailPage() {
         actions={<>
           <span className="flex items-center gap-2"><Badge value={it.status} /><ScoreBadge score={it.overallScore} /></span>
           <button className={btnPrimary} onClick={() => setInviteOpen(true)}>✉️ Invite applicant</button>
+          <button className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-500" onClick={() => { setTab("report"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>👁️ View report</button>
+          <a className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-500" href={`/api/interviews/${it.id}/report-pdf`} download={`FCAI-${it.reference}-report.pdf`}>⬇ Download PDF</a>
           {it.type === "LIVE" && <Link href={`/interviews/${it.id}/live`} target="_blank" className={btnPrimary}>🎥 Join live interview (staff window)</Link>}
           <button className={btnSecondary} onClick={regenerate}>Regenerate secure link</button>
           <button className={btnPrimary} onClick={() => window.print()}>🖨️ Print / PDF report</button>
