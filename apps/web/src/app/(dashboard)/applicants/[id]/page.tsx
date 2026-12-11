@@ -162,7 +162,7 @@ export default function ApplicantDetailPage() {
               <button className={btnPrimary + " mt-4"} onClick={async () => {
                 setErr("");
                 try {
-                  const created = await apiPost("/api/interviews", { applicantId: a.id });
+                  const created = await apiPost("/api/interviews/create", { applicantId: a.id });
                   setMsg(`Interview ${created.reference} created. Secure link (share once, via a private channel): ${created.link}`);
                   load();
                 } catch (e: any) { setErr(e.message); }

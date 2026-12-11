@@ -46,7 +46,7 @@ function NewInterviewPage() {
       const body: any = { ...form };
       for (const k of Object.keys(body)) if (body[k] === "") delete body[k];
       if (pinSelected.length) body.pinQuestionIds = pinSelected;
-      const createdInterview = await apiPost("/api/interviews", body);
+      const createdInterview = await apiPost("/api/interviews/create", body);
       setCreated(createdInterview);
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   }

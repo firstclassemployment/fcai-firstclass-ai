@@ -42,7 +42,7 @@ const stamp = Date.now();
 const app = await req("/api/applicants", { method: "POST", body: { fullName: "Agency Interview Temp", passportNumber: `A${stamp}`.slice(0, 9), applyingPosition: "Welder" } });
 check("temp applicant created", app.status === 201);
 const applicantId = app.j.data?.id;
-const iv = await req("/api/interviews", { method: "POST", body: { applicantId, type: "AGENCY", mode: "ASSESSMENT" } });
+const iv = await req("/api/interviews/create", { method: "POST", body: { applicantId, type: "AGENCY", mode: "ASSESSMENT" } });
 check("AGENCY interview created", iv.status === 201, `status=${iv.status} ${JSON.stringify(iv.j).slice(0, 200)}`);
 const interviewId = iv.j.data?.interview?.id || iv.j.data?.id;
 check("interview type stored as AGENCY", iv.j.data?.interview?.type === "AGENCY" || iv.j.data?.type === "AGENCY", `type=${iv.j.data?.interview?.type || iv.j.data?.type}`);

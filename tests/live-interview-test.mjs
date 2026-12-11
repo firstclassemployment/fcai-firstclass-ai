@@ -43,7 +43,7 @@ check("LIVE guide questions present", (await reqJ("/api/questions?category=LIVE&
 const stamp = Date.now();
 const app = await reqJ("/api/applicants", { method: "POST", body: { fullName: "Live Interview Temp", passportNumber: `L${stamp}`.slice(0, 9), applyingPosition: "Welder" } });
 const applicantId = app.j.data?.id;
-const iv = await reqJ("/api/interviews", { method: "POST", body: { applicantId, type: "LIVE", mode: "ASSESSMENT" } });
+const iv = await reqJ("/api/interviews/create", { method: "POST", body: { applicantId, type: "LIVE", mode: "ASSESSMENT" } });
 check("LIVE interview created", iv.status === 201, `status=${iv.status}`);
 const interviewId = iv.j.data?.id || iv.j.data?.interview?.id;
 const reference = iv.j.data?.reference;
