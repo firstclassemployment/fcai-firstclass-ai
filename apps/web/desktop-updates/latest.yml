@@ -1,8 +1,8 @@
-version: 1.0.8
+version: 1.0.9
 files:
   - url: FCAI-Setup.exe
-    sha512: B9GazUaGSP8NP80iLHsl4WfJ7MBZlYpf1I6+vDsOoAc4SqZbGhKvk/MbwZanaInu5Jb1T64yR6UEkHvnx+1bQA==
-    size: 81147362
+    sha512: V/R+iCG3bqKrJGr0RGaSIsMUGKGAXfJJexQm8WIEyiJsRgwUylRmZkCTOJP5mkbE49LVfR6I9LT19TMrW2DFow==
+    size: 81147540
 path: FCAI-Setup.exe
-sha512: B9GazUaGSP8NP80iLHsl4WfJ7MBZlYpf1I6+vDsOoAc4SqZbGhKvk/MbwZanaInu5Jb1T64yR6UEkHvnx+1bQA==
-releaseDate: '2026-12-11T16:32:07.559Z'
+sha512: V/R+iCG3bqKrJGr0RGaSIsMUGKGAXfJJexQm8WIEyiJsRgwUylRmZkCTOJP5mkbE49LVfR6I9LT19TMrW2DFow==
+releaseDate: '2026-12-11T17:06:42.852Z'
