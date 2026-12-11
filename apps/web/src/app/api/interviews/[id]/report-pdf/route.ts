@@ -72,8 +72,9 @@ export async function GET(_r: Request, ctx: { params: { id: string } }) {
         } catch { /* directory not present */ }
       }
       if (!found.length) return null;
-      const reg = found.find((f) => !/bold/i.test(f)) || found[0];
-      const bold = found.find((f) => /bold/i.test(f)) || reg;
+      const byBase = (name: string) => found.find((f) => path.basename(f).toLowerCase() === name.toLowerCase());
+      const reg = byBase("MaerskText-Regular.ttf") || found.find((f) => !/bold|italic/i.test(f)) || found[0];
+      const bold = byBase("MaerskText-Bold.ttf") || found.find((f) => /bold/i.test(f) && !/italic/i.test(f)) || reg;
       return { reg, bold };
     };
     const fontCandidates = [

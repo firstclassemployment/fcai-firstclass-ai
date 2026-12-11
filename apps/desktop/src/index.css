@@ -1,7 +1,15 @@
-/* Project font: Maersk Text — embedded files (when supplied) load via the web app;
-   the native settings screen uses the same family stack with system fallback. */
-@font-face { font-family: "Maersk Text"; src: url("/fonts/MaerskText-Regular.woff2") format("woff2"), url("/fonts/MaerskText-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
-@font-face { font-family: "Maersk Text"; src: url("/fonts/MaerskText-Bold.woff2") format("woff2"), url("/fonts/MaerskText-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
+/* Project font: Maersk Text — official files bundled from src/assets/fonts/
+   (downloaded from designsystem.maersk.com/@maersk-global/fonts/maeu/text). */
+@font-face { font-family: "Maersk Text"; src: url("./assets/fonts/MaerskText-Light.woff2") format("woff2"), url("./assets/fonts/MaerskText-Light.ttf") format("truetype"); font-weight: 300; font-style: normal; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("./assets/fonts/MaerskText-Regular.woff2") format("woff2"), url("./assets/fonts/MaerskText-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("./assets/fonts/MaerskText-Medium.woff2") format("woff2"), url("./assets/fonts/MaerskText-Medium.ttf") format("truetype"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("./assets/fonts/MaerskText-SemiBold.woff2") format("woff2"), url("./assets/fonts/MaerskText-SemiBold.ttf") format("truetype"); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("./assets/fonts/MaerskText-Bold.woff2") format("woff2"), url("./assets/fonts/MaerskText-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("./assets/fonts/MaerskText-LightItalic.woff2") format("woff2"), url("./assets/fonts/MaerskText-LightItalic.ttf") format("truetype"); font-weight: 300; font-style: italic; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("./assets/fonts/MaerskText-Italic.woff2") format("woff2"), url("./assets/fonts/MaerskText-Italic.ttf") format("truetype"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("./assets/fonts/MaerskText-MediumItalic.woff2") format("woff2"), url("./assets/fonts/MaerskText-MediumItalic.ttf") format("truetype"); font-weight: 500; font-style: italic; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("./assets/fonts/MaerskText-SemiBoldItalic.woff2") format("woff2"), url("./assets/fonts/MaerskText-SemiBoldItalic.ttf") format("truetype"); font-weight: 600; font-style: italic; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("./assets/fonts/MaerskText-BoldItalic.woff2") format("woff2"), url("./assets/fonts/MaerskText-BoldItalic.ttf") format("truetype"); font-weight: 700; font-style: italic; font-display: swap; }
 * { box-sizing: border-box; }
 button, input, select, textarea { font-family: inherit; }
 html, body, #root { margin: 0; padding: 0; min-height: 100%; }

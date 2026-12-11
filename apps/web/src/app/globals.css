@@ -2,10 +2,18 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Project font: Maersk Text (embedded when font files are placed in public/fonts/;
-   until then devices with Maersk Text installed use it, others fall back gracefully). */
+/* Project font: Maersk Text — official files in public/fonts/ (downloaded from
+   designsystem.maersk.com/@maersk-global/fonts/maeu/text). Embedded for every visitor. */
+@font-face { font-family: "Maersk Text"; src: url("/fonts/MaerskText-Light.woff2") format("woff2"), url("/fonts/MaerskText-Light.ttf") format("truetype"); font-weight: 300; font-style: normal; font-display: swap; }
 @font-face { font-family: "Maersk Text"; src: url("/fonts/MaerskText-Regular.woff2") format("woff2"), url("/fonts/MaerskText-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("/fonts/MaerskText-Medium.woff2") format("woff2"), url("/fonts/MaerskText-Medium.ttf") format("truetype"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("/fonts/MaerskText-SemiBold.woff2") format("woff2"), url("/fonts/MaerskText-SemiBold.ttf") format("truetype"); font-weight: 600; font-style: normal; font-display: swap; }
 @font-face { font-family: "Maersk Text"; src: url("/fonts/MaerskText-Bold.woff2") format("woff2"), url("/fonts/MaerskText-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("/fonts/MaerskText-LightItalic.woff2") format("woff2"), url("/fonts/MaerskText-LightItalic.ttf") format("truetype"); font-weight: 300; font-style: italic; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("/fonts/MaerskText-Italic.woff2") format("woff2"), url("/fonts/MaerskText-Italic.ttf") format("truetype"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("/fonts/MaerskText-MediumItalic.woff2") format("woff2"), url("/fonts/MaerskText-MediumItalic.ttf") format("truetype"); font-weight: 500; font-style: italic; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("/fonts/MaerskText-SemiBoldItalic.woff2") format("woff2"), url("/fonts/MaerskText-SemiBoldItalic.ttf") format("truetype"); font-weight: 600; font-style: italic; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("/fonts/MaerskText-BoldItalic.woff2") format("woff2"), url("/fonts/MaerskText-BoldItalic.ttf") format("truetype"); font-weight: 700; font-style: italic; font-display: swap; }
 button, input, select, textarea { font-family: inherit; }
 
 :root { color-scheme: light; }
