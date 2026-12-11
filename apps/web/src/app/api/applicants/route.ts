@@ -27,15 +27,28 @@ export async function POST(req: Request) {
     const u = await guard("applicants:manage");
     const b = await jsonBody(req);
     if (!b.fullName) return fail("Full name is required", 400);
-    const code = b.applicantCode ? String(b.applicantCode) : await nextApplicantCode();
-    const created = await prisma.applicant.create({ data: {
-      applicantCode: code, fullName: s(b.fullName), dateOfBirth: s(b.dateOfBirth), gender: s(b.gender), nationality: s(b.nationality),
-      telephone: s(b.telephone), email: s(b.email), address: s(b.address), passportNumber: s(b.passportNumber),
-      passportIssueDate: s(b.passportIssueDate), passportExpiryDate: s(b.passportExpiryDate), passportCountry: s(b.passportCountry),
-      applyingPosition: s(b.applyingPosition), employerId: s(b.employerId), countryId: s(b.countryId), jobId: s(b.jobId),
-      workExperience: s(b.workExperience), previousEmployment: s(b.previousEmployment), currentEmployment: s(b.currentEmployment),
-      skills: s(b.skills), qualifications: s(b.qualifications), status: s(b.status) || "ACTIVE",
-    }, include: INCLUDE });
+    let code = b.applicantCode ? String(b.applicantCode) : await nextApplicantCode();
+    let created: any = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        created = await prisma.applicant.create({ data: {
+          applicantCode: code, fullName: s(b.fullName), dateOfBirth: s(b.dateOfBirth), gender: s(b.gender), nationality: s(b.nationality),
+          telephone: s(b.telephone), email: s(b.email), address: s(b.address), passportNumber: s(b.passportNumber),
+          passportIssueDate: s(b.passportIssueDate), passportExpiryDate: s(b.passportExpiryDate), passportCountry: s(b.passportCountry),
+          applyingPosition: s(b.applyingPosition), employerId: s(b.employerId), countryId: s(b.countryId), jobId: s(b.jobId),
+          workExperience: s(b.workExperience), previousEmployment: s(b.previousEmployment), currentEmployment: s(b.currentEmployment),
+          skills: s(b.skills), qualifications: s(b.qualifications), status: s(b.status) || "ACTIVE",
+        }, include: INCLUDE });
+        break;
+      } catch (e: any) {
+        // Concurrent creates can still race on the code — regenerate and retry (auto codes only).
+        if (attempt < 2 && !b.applicantCode && String(e?.message || e).includes("applicantCode")) {
+          code = await nextApplicantCode();
+          continue;
+        }
+        throw e;
+      }
+    }
     await audit(u.id, "CREATE_APPLICANT", "Applicant", created.id, created.applicantCode);
     return ok(shape(created, hasPermission(u.role, "applicants:passport")), 201);
   } catch (e) { return handleError(e); }

@@ -20,8 +20,15 @@ export async function nextInterviewReference(): Promise<string> {
 }
 
 export async function nextApplicantCode(): Promise<string> {
-  const count = await prisma.applicant.count();
-  return `APP-${String(count + 1).padStart(6, "0")}`;
+  // Max existing numeric suffix + 1 (count-based numbering collides after deletions:
+  // e.g. codes up to APP-000009 exist with count 8 -> APP-000009 duplicate -> 500).
+  const rows = await prisma.applicant.findMany({ select: { applicantCode: true } });
+  let max = 0;
+  for (const r of rows) {
+    const n = parseInt(String(r.applicantCode || "").replace(/^APP-/i, ""), 10);
+    if (!Number.isNaN(n) && n > max) max = n;
+  }
+  return `APP-${String(max + 1).padStart(6, "0")}`;
 }
 
 export function randomToken(bytes = 32): string {
