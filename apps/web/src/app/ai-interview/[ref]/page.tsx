@@ -241,14 +241,20 @@ function ApplicantInterviewPage() {
             const errName = e?.error || "";
             if (errName === "canceled" || errName === "interrupted") return;
             if (!retried && useVoice) { retried = true; window.setTimeout(() => queueSpeak(false), 200); return; }
-            if (idx < segments.length - 1) { playFrom(idx + 1); return; }
-            setSpeaking(false); window.clearInterval(speakResumeTimerRef.current); setVoiceBlocked(true); maybeAutoListen();
+            // Voice is blocked on this device/browser: stop the chain and do NOT
+            // auto-open the mic (the applicant heard nothing). The manual mic
+            // button returns (voiceBlocked) so a tap can retry voice/mic together.
+            setSpeaking(false); window.clearInterval(speakResumeTimerRef.current); setVoiceBlocked(true);
           };
           ss.speak(u);
           try { ss.resume(); } catch { /* ignore — resume AFTER speak un-sticks Chrome's paused state */ }
         };
         playFrom(0);
-        setSpeaking(true);
+        // No optimistic "speaking" UI: if no segment has STARTED within 2.5s the
+        // browser is blocking speech (mobile policy) — surface the hint instead.
+        window.setTimeout(() => {
+          if (speakGenRef.current === gen && pendingSpeakRef.current === text) setVoiceBlocked(true);
+        }, 2500);
         window.clearInterval(speakResumeTimerRef.current);
         speakResumeTimerRef.current = window.setInterval(() => {
           if (speakGenRef.current === gen) { try { ss.resume(); } catch { /* ignore */ } }
@@ -489,8 +495,23 @@ function ApplicantInterviewPage() {
   async function beginInterview() {
     unlockSpeech(); // synchronous in the tap gesture — this is what allows Sarah's voice on mobile browsers
     setBusy(true); setErr("");
+    // Request camera/mic INSIDE this tap if it hasn't been granted yet — mobile
+    // browsers suppress permission prompts that fire without a gesture.
+    // Hard 5s cap: an ignored permission prompt must never hang "Starting…"
+    // (the underlying request still completes in the background if granted later).
+    if (!streamRef.current) {
+      try {
+        await Promise.race([
+          checkDevices(),
+          new Promise<void>((res) => window.setTimeout(res, 5000)),
+        ]);
+      } catch { /* guidance banner is set by checkDevices */ }
+    }
     try {
-      const d = await api(`/api/applicant/${ref}/start`);
+      const d = await Promise.race([
+        api(`/api/applicant/${ref}/start`),
+        new Promise<never>((_, rej) => window.setTimeout(() => rej(new Error("Starting took too long — check your connection and tap begin again.")), 15000)),
+      ]);
       // Behaviour prefs: dashboard defaults from server, overridden by this device's saved choices.
       {
         let prefs: any = { autoSubmitVoice: true, autoSubmitPauseSec: 10, voiceOnly: true, ttsEnabled: true, showTtsControls: true, ...(d.interviewSettings || {}) };
@@ -511,7 +532,9 @@ function ApplicantInterviewPage() {
       setSarahText(d.currentQuestion ? `${d.greeting} ${d.currentQuestion.text}` : d.greeting);
       setPhase("interview");
       startRecordingIfConsented();
-      setTimeout(() => speak(d.currentQuestion ? `${d.greeting} ${d.introduction} ${d.currentQuestion.text}` : opening), 400);
+      // Speak immediately (no timer): the closer speech starts to the tap, the
+      // more reliably mobile browsers allow it.
+      speak(d.currentQuestion ? `${d.greeting} ${d.introduction} ${d.currentQuestion.text}` : opening);
     } catch (e: any) { setErr(e.message); }
     setBusy(false);
   }
@@ -567,7 +590,7 @@ function ApplicantInterviewPage() {
       if (d.practiceFeedback) setPracticeFeedback(d.practiceFeedback);
       setCurrentQ(d.currentQuestion);
       setSarahText(d.sarahText || d.currentQuestion?.text || "");
-      setTimeout(() => speak(d.sarahText || d.currentQuestion?.text || ""), 300);
+      speak(d.sarahText || d.currentQuestion?.text || "");
     } catch (e: any) { setErr(e.message); }
     setBusy(false); busyRef.current = false;
   }
@@ -741,7 +764,7 @@ function ApplicantInterviewPage() {
             <button onClick={beginInterview} disabled={busy} className="mt-6 min-h-[52px] w-full rounded-lg bg-brand-600 py-3 text-base font-bold text-white hover:bg-brand-500 disabled:opacity-50 sm:text-sm">
               {busy ? "Starting…" : "I am ready — begin interview"}
             </button>
-            <p className="mt-2 text-center text-xs text-slate-400">Tip: keep your phone sound on — Sarah will speak the questions aloud.</p>
+            <p className="mt-2 text-center text-xs text-slate-400">Tip: keep your phone sound on (iPhone: silent switch off) — Sarah will speak the questions aloud. Use Chrome on Android / Safari on iPhone.</p>
           </section>
         )}
 
@@ -795,7 +818,12 @@ function ApplicantInterviewPage() {
                 title={pipFs ? undefined : "Drag to move your camera view"}
               >
                 <video ref={videoRef} autoPlay muted playsInline className={pipFs ? "h-full w-full object-cover" : "aspect-video h-full w-full rounded-lg border-2 border-white/40 object-cover shadow-lg"} />
-                {!camOn && <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-black/70 text-[11px] font-semibold text-white">Camera off</span>}
+                {!camOn && (
+                  <button type="button" onClick={(e) => { e.stopPropagation(); void checkDevices(); }} className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 rounded-lg bg-black/70 text-[11px] font-semibold leading-tight text-white">
+                    <span>Camera off</span>
+                    <span className="font-normal text-white/80">tap to allow</span>
+                  </button>
+                )}
                 {!pipFs ? (
                   <button
                     type="button"
@@ -860,9 +888,9 @@ function ApplicantInterviewPage() {
               <div className="sticky bottom-2 z-20 mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white/95 p-2 shadow-lg backdrop-blur sm:static sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:backdrop-blur-none">
                 {listening ? (
                   <button onClick={stopListening} className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-base font-bold text-white hover:bg-red-500 sm:flex-none sm:text-sm">⏹ Stop listening</button>
-                ) : voiceOnly && sttUsable && autoSubmit ? (
+                ) : voiceOnly && sttUsable && autoSubmit && !voiceBlocked ? (
                   <span className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-lg bg-brand-50 px-4 py-2.5 text-base font-semibold text-brand-700 sm:flex-none sm:text-sm">🎙️ {speaking ? "Sarah is speaking…" : "Mic opens automatically…"}</span>
-                ) : (!voiceOnly || !autoSubmit) && sttUsable ? (
+                ) : (!voiceOnly || !autoSubmit || voiceBlocked) && sttUsable ? (
                   <button onClick={startListening} disabled={busy} className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-lg bg-brand-600 px-4 py-2.5 text-base font-bold text-white hover:bg-brand-500 disabled:opacity-50 sm:flex-none sm:text-sm">🎙️ Answer by voice</button>
                 ) : null}
                 <button onClick={() => submitAnswer()} disabled={busy || !draft.trim()} className="inline-flex min-h-[48px] flex-1 items-center justify-center rounded-lg bg-emerald-600 px-5 py-2.5 text-base font-bold text-white hover:bg-emerald-500 disabled:opacity-40 sm:flex-none sm:text-sm">
