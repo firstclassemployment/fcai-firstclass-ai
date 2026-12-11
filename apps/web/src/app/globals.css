@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 :root { color-scheme: light; }
-body { @apply bg-slate-50 text-slate-800 antialiased; font-family: Inter, ui-sans-system, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+body { @apply bg-slate-50 text-slate-800 antialiased; font-family: "Maersk Text", "Maersk Text Regular", Inter, ui-sans-system, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
 input, select, textarea { @apply text-sm; }
 @media print {
   .no-print { display: none !important; }

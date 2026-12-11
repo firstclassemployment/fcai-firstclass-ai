@@ -97,7 +97,7 @@ export async function sendInviteEmail(opts: { to: string; subject: string; text:
 
 export function inviteEmailHtml(text: string): string {
   const esc = text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  return `<div style="font-family:Inter,system-ui,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#1e293b">
+  return `<div style="font-family:'Maersk Text','Maersk Text Regular',Inter,system-ui,Arial,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#1e293b">
     <div style="background:#0f2048;color:#fff;padding:18px 22px;border-radius:12px 12px 0 0"><strong style="font-size:18px">FCAI – First Class AI</strong><div style="font-size:12px;opacity:.8">First Class Employment (Private) Limited · Sri Lanka</div></div>
     <div style="border:1px solid #e2e8f0;border-top:none;border-radius:0 0 12px 12px;padding:20px 22px;white-space:pre-wrap;line-height:1.6">${esc}</div>
   </div>`;

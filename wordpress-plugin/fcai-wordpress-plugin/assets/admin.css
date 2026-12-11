@@ -1,3 +1,4 @@
+.fcai-wrap { font-family: "Maersk Text", "Maersk Text Regular", Inter, ui-sans-system, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
 .fcai-wrap .fcai-sub { color: #50575e; margin-top: 0; }
 .fcai-cards { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
 .fcai-card { background: #fff; border: 1px solid #dcdcde; border-top: 4px solid #1e40af; border-radius: 8px; padding: 16px 20px; min-width: 160px; }

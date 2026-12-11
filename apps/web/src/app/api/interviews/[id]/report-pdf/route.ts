@@ -1,7 +1,8 @@
 import { prisma } from "@/lib/prisma";
 import { fail, handleError, guard, parseJsonArray } from "@/lib/api";
 import { audit } from "@/lib/auth";
-import { existsSync } from "fs";
+import { existsSync, readdirSync } from "fs";
+import path from "path";
 import PDFDocument from "pdfkit";
 // @ts-ignore - pdfkit 0.21 subpath exports have no bundled types
 import { registerStdFonts } from "pdfkit";
@@ -51,11 +52,27 @@ export async function GET(_r: Request, ctx: { params: { id: string } }) {
     });
     if (!it) return fail("Interview not found", 404);
 
+    // Prefer an installed "Maersk Text" font file (project standard font) if the
+    // server has one; otherwise DejaVu/Arial, otherwise Helvetica.
+    const findMaerskFont = (): { reg: string; bold: string } | null => {
+      const found: string[] = [];
+      for (const root of ["/usr/share/fonts", "C:\\Windows\\Fonts"]) {
+        try {
+          for (const entry of readdirSync(root, { recursive: true }) as string[]) {
+            if (/maersk/i.test(entry) && /\.(ttf|otf)$/i.test(entry)) found.push(path.join(root, entry));
+          }
+        } catch { /* directory not present */ }
+      }
+      if (!found.length) return null;
+      const reg = found.find((f) => !/bold/i.test(f)) || found[0];
+      const bold = found.find((f) => /bold/i.test(f)) || reg;
+      return { reg, bold };
+    };
     const fontCandidates = [
       { reg: "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", bold: "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" },
       { reg: "C:\\Windows\\Fonts\\arial.ttf", bold: "C:\\Windows\\Fonts\\arialbd.ttf" },
     ];
-    const unicode = fontCandidates.find((f) => existsSync(f.reg) && existsSync(f.bold));
+    const unicode = findMaerskFont() || fontCandidates.find((f) => existsSync(f.reg) && existsSync(f.bold));
     const clean = (t: any) => (unicode ? String(t ?? "") : sanitizeWinAnsi(String(t ?? "")));
 
     const doc = new PDFDocument({ size: "A4", margins: { top: 48, bottom: 56, left: 48, right: 48 }, compress: false, info: { Title: `FCAI Report ${it.reference}`, Author: "First Class Employment (Private) Limited" } });
