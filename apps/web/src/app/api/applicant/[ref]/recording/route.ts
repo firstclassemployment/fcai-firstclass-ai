@@ -1,9 +1,10 @@
 import { prisma } from "@/lib/prisma";
 import { loadInterview, tokenFrom } from "@/lib/services/public-interview";
 import { ok, fail, handleError } from "@/lib/api";
-import { mkdir, writeFile, appendFile } from "fs/promises";
+import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import { storagePath } from "@/lib/storage";
+import { appendRecordingPart } from "@/lib/services/recording-append";
 
 /**
  * Private recording upload. Staff playback is one video per interview:
@@ -31,25 +32,7 @@ export async function POST(req: Request, ctx: { params: { ref: string } }) {
 
     const partIndexRaw = form.get("partIndex");
     if (partIndexRaw !== null && partIndexRaw !== "") {
-      const ext = /\.mp4$/i.test(file.name) ? "mp4" : "webm"; // iPhone Safari records MP4, Chrome WebM
-      const singleName = `interview-${interview.reference.replace(/[^A-Za-z0-9-]/g, "")}.${ext}`;
-      const filePath = `recordings/${interview.reference}/${singleName}`;
-      await appendFile(path.join(dir, singleName), bytes);
-      const existing = await prisma.interviewRecording.findFirst({
-        where: { interviewId: interview.id, filePath },
-        orderBy: { createdAt: "asc" },
-      });
-      let rec;
-      if (existing) {
-        rec = await prisma.interviewRecording.update({
-          where: { id: existing.id },
-          data: { sizeBytes: { increment: file.size }, consentGiven: consent || existing.consentGiven },
-        });
-      } else {
-        rec = await prisma.interviewRecording.create({
-          data: { interviewId: interview.id, type, filePath, sizeBytes: file.size, consentGiven: consent },
-        });
-      }
+      const rec = await appendRecordingPart(interview, { name: file.name, size: file.size, bytes }, type, consent);
       return ok({ id: rec.id, stored: true, appended: true, partIndex: Number(partIndexRaw), totalBytes: rec.sizeBytes }, 201);
     }
 

@@ -12,7 +12,7 @@ import SarahAvatar from "@/components/SarahAvatar";
  * - Sarah is clearly labelled as an AI (virtual) interviewer, never presented as a real human.
  */
 
-type Phase = "verify" | "prepare" | "interview" | "done" | "error";
+type Phase = "verify" | "prepare" | "interview" | "live" | "done" | "error";
 
 const LANG_CODES: Record<string, string> = { English: "en-US", Sinhala: "si-LK", Tamil: "ta-IN", Greek: "el-GR", German: "de-DE", French: "fr-FR" };
 
@@ -72,6 +72,20 @@ function ApplicantInterviewPage() {
   const [voiceOnly, setVoiceOnly] = useState(true);
   const voiceOnlyRef = useRef(true);
   const [sttFailed, setSttFailed] = useState(false);
+  // Live (staff-conducted) interview room state
+  const [liveStaffName, setLiveStaffName] = useState("");
+  const [liveQuestion, setLiveQuestion] = useState<{ text: string; order?: number; at: string } | null>(null);
+  const [liveConnected, setLiveConnected] = useState(false);
+  const [liveMuted, setLiveMuted] = useState(false);
+  const [liveCamOff, setLiveCamOff] = useState(false);
+  const pcRef = useRef<RTCPeerConnection | null>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement>(null);
+  const liveSelfRef = useRef<HTMLVideoElement>(null);
+  const livePollRef = useRef<number | undefined>(undefined);
+  const liveEnteredRef = useRef(false);
+  const liveQAtRef = useRef("");
+  const liveCandProcessedRef = useRef(0);
+  const liveBusyRef = useRef(false);
   const sttFailedRef = useRef(false);
   const [deviceIssue, setDeviceIssue] = useState("");
   const phaseRef = useRef<Phase>("verify");
@@ -528,6 +542,13 @@ function ApplicantInterviewPage() {
       setTotal(d.totalQuestions || total);
       setAnswered(d.alreadyAnswered || 0);
       setCurrentQ(d.currentQuestion);
+      if (d.type === "LIVE") {
+        // Staff-conducted live interview: enter the live room (no Sarah speech/recording here —
+        // the staff window records the call; joining happens in the phase effect).
+        setPhase("live");
+        setBusy(false); busyRef.current = false;
+        return;
+      }
       const opening = `${d.greeting} ${d.introduction}`;
       setSarahText(d.currentQuestion ? `${d.greeting} ${d.currentQuestion.text}` : d.greeting);
       setPhase("interview");
@@ -646,6 +667,91 @@ function ApplicantInterviewPage() {
     await finishInterview();
   }
 
+  // ---------- Live (staff-conducted) interview room ----------
+  function assignLiveSelf() {
+    if (liveSelfRef.current && streamRef.current && liveSelfRef.current.srcObject !== streamRef.current) {
+      liveSelfRef.current.srcObject = streamRef.current;
+      liveSelfRef.current.play().catch(() => null);
+    }
+  }
+  function cleanupLivePc() {
+    window.clearInterval(livePollRef.current);
+    try { pcRef.current?.close(); } catch { /* ignore */ }
+    pcRef.current = null;
+    liveEnteredRef.current = false;
+  }
+  async function answerLiveOffer(offer: any) {
+    if (!streamRef.current) { try { await checkDevices(); } catch { /* continue receive-only */ } }
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+    pcRef.current = pc;
+    if (streamRef.current) streamRef.current.getTracks().forEach(t => pc.addTrack(t, streamRef.current!));
+    pc.ontrack = (e) => { if (remoteVideoRef.current && e.streams[0]) remoteVideoRef.current.srcObject = e.streams[0]; };
+    pc.onicecandidate = (e) => { if (e.candidate) void api(`/api/interviews/${ref}/live`, { action: "signal", role: "applicant", kind: "candidate", candidate: e.candidate }).catch(() => null); };
+    await pc.setRemoteDescription(offer);
+    const ans = await pc.createAnswer();
+    await pc.setLocalDescription(ans);
+    await api(`/api/interviews/${ref}/live`, { action: "signal", role: "applicant", kind: "answer", description: pc.localDescription });
+    assignLiveSelf();
+  }
+  async function pollLive() {
+    if (liveBusyRef.current || !ref) return;
+    liveBusyRef.current = true;
+    try {
+      const s = await api(`/api/interviews/${ref}/live`, { action: "state", role: "applicant" });
+      if (s.staffName) setLiveStaffName(s.staffName);
+      if (s.currentQuestion?.text && s.currentQuestion.at !== liveQAtRef.current) {
+        liveQAtRef.current = s.currentQuestion.at;
+        setLiveQuestion(s.currentQuestion);
+      }
+      if (s.state === "ended" || s.state === "completed") {
+        cleanupLivePc();
+        setClosing("Thank you for attending your live interview with First Class Employment. Our team will review it and contact you about the next step.");
+        setPhase("done");
+        return;
+      }
+      if (s.offer && !pcRef.current) await answerLiveOffer(s.offer);
+      if (pcRef.current && Array.isArray(s.candidatesStaff)) {
+        while (liveCandProcessedRef.current < s.candidatesStaff.length) {
+          const cand = s.candidatesStaff[liveCandProcessedRef.current++];
+          try { await pcRef.current.addIceCandidate(cand); } catch { /* candidate may arrive before remote set */ }
+        }
+      }
+      setLiveConnected(!!(s.offer && s.answer));
+    } catch { /* polling is best-effort; next tick retries */ } finally { liveBusyRef.current = false; }
+  }
+  useEffect(() => {
+    if (phase !== "live" || liveEnteredRef.current || !ref) return;
+    liveEnteredRef.current = true;
+    (async () => {
+      try {
+        if (!streamRef.current) await checkDevices().catch(() => null);
+        assignLiveSelf();
+        await api(`/api/interviews/${ref}/live`, { action: "join", role: "applicant", consent });
+        assignLiveSelf();
+        await pollLive();
+        livePollRef.current = window.setInterval(() => { void pollLive(); }, 1500);
+      } catch (e: any) { setErr(e.message || "Could not join the live interview. Please retry or contact First Class Employment."); }
+    })();
+    return () => { window.clearInterval(livePollRef.current); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, ref]);
+  async function hangupLive() {
+    try { await api(`/api/interviews/${ref}/live`, { action: "hangup", role: "applicant" }); } catch { /* still leave cleanly */ }
+    cleanupLivePc();
+    setClosing("Thank you for attending your live interview with First Class Employment. Our team will review it and contact you about the next step.");
+    setPhase("done");
+  }
+  function toggleLiveMute() {
+    const next = !liveMuted;
+    setLiveMuted(next);
+    streamRef.current?.getAudioTracks().forEach(t => { t.enabled = !next; });
+  }
+  function toggleLiveCam() {
+    const next = !liveCamOff;
+    setLiveCamOff(next);
+    streamRef.current?.getVideoTracks().forEach(t => { t.enabled = !next; });
+  }
+
   const progressPct = total ? Math.round(((answered) / total) * 100) : 0;
   const sttSupported = useMemo(() => typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition), []);
   const isAndroid = useMemo(() => typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent || ""), []);
@@ -738,16 +844,20 @@ function ApplicantInterviewPage() {
             </div>
             <h2 className="mt-5 font-bold text-brand-900">Instructions</h2>
             <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-slate-600">
-              <li>Sarah will ask <strong>one question at a time</strong>. Listen, then answer by voice or by typing.</li>
+              {info.type === "LIVE" ? <li>This is a <strong>live interview</strong> with a First Class Employment interviewer (not Sarah). After you tap begin, keep this page open — your interviewer will join by video and send each question on screen. Please speak your answers.</li> : <li>Sarah will ask <strong>one question at a time</strong>. Listen, then answer by voice or by typing.</li>}
               <li>Answer <strong>truthfully</strong> and consistently with your documents. Approved answers are not shown during an assessment.</li>
               <li>You may press <strong>“Repeat question”</strong> at any time.</li>
               <li>Find a quiet place, look at the camera, and keep your passport nearby.</li>
               {mode === "PRACTICE" && <li className="font-semibold text-brand-700">This is a <strong>practice</strong> interview: you will receive feedback after each answer.</li>}
             </ul>
-            <button type="button" onClick={() => { unlockSpeech(); speak(`Hello ${info.applicantName}, I am Sarah, your AI interviewer. Please allow the camera and microphone, then tap begin when you are ready.`); }} className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-brand-600 bg-brand-50 px-4 py-2.5 text-base font-bold text-brand-700 hover:bg-brand-100 sm:text-sm">
-              🔊 Test Sarah’s voice
-            </button>
-            {voiceBlocked && <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Sarah’s voice couldn’t start on this device — turn your sound up (check the silent switch on iPhone), allow sound/media in your browser, and try again in Chrome/Safari.</p>}
+            {info.type !== "LIVE" && (
+              <>
+                <button type="button" onClick={() => { unlockSpeech(); speak(`Hello ${info.applicantName}, I am Sarah, your AI interviewer. Please allow the camera and microphone, then tap begin when you are ready.`); }} className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-brand-600 bg-brand-50 px-4 py-2.5 text-base font-bold text-brand-700 hover:bg-brand-100 sm:text-sm">
+                  🔊 Test Sarah’s voice
+                </button>
+                {voiceBlocked && <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Sarah’s voice couldn’t start on this device — turn your sound up (check the silent switch on iPhone), allow sound/media in your browser, and try again in Chrome/Safari.</p>}
+              </>
+            )}
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <div>
                 <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Camera preview {recording ? "· ● Recording" : ""}</p>
@@ -949,6 +1059,44 @@ function ApplicantInterviewPage() {
               )}
               <button onClick={endNow} disabled={busy} className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-red-600 px-5 py-2.5 text-base font-bold text-white shadow hover:bg-red-500 disabled:opacity-50 sm:w-auto sm:text-sm">End interview now</button>
             </div>
+          </section>
+        )}
+
+        {phase === "live" && (
+          <section className="overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="bg-gradient-to-br from-brand-800 to-brand-900 px-4 py-4 text-white sm:px-6">
+              <p className="text-lg font-bold leading-tight">Live interview</p>
+              <p className="mt-0.5 flex items-center gap-2 text-sm text-brand-100">
+                <span className={`inline-block h-2.5 w-2.5 rounded-full ${liveConnected ? "bg-emerald-400" : "animate-pulse bg-amber-400"}`} />
+                {liveConnected ? `Live with ${liveStaffName || "your First Class Employment interviewer"}` : liveStaffName ? `${liveStaffName} is joining…` : "Waiting for your First Class Employment interviewer to join — please keep this page open."}
+              </p>
+            </div>
+            <div className="relative bg-black">
+              <video ref={remoteVideoRef} autoPlay playsInline className="aspect-video h-full w-full object-cover" />
+              {!liveConnected && (
+                <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-white/80">Your interviewer’s video will appear here.</div>
+              )}
+              <div className="absolute bottom-3 right-3 aspect-video w-28 sm:w-36">
+                <video ref={liveSelfRef} autoPlay muted playsInline className="h-full w-full rounded-lg border-2 border-white/40 object-cover shadow-lg" />
+                {!camOn && (
+                  <button type="button" onClick={() => void checkDevices().then(() => assignLiveSelf())} className="absolute inset-0 flex flex-col items-center justify-center gap-0.5 rounded-lg bg-black/70 text-[11px] font-semibold leading-tight text-white">
+                    <span>Camera off</span><span className="font-normal text-white/80">tap to allow</span>
+                  </button>
+                )}
+              </div>
+            </div>
+            {liveQuestion && (
+              <div className="mx-4 mt-4 rounded-xl bg-brand-50 px-4 py-3 sm:mx-6">
+                <p className="text-xs font-semibold uppercase tracking-wide text-brand-600">Interviewer asks{liveQuestion.order ? ` — question ${liveQuestion.order}` : ""}</p>
+                <p className="mt-1 text-base font-medium text-brand-900">{liveQuestion.text}</p>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center justify-center gap-3 px-4 py-5 sm:px-6">
+              <button type="button" onClick={toggleLiveMute} className={`flex h-14 w-14 items-center justify-center rounded-full text-xl shadow ${liveMuted ? "bg-red-600 text-white" : "bg-slate-100 text-slate-800"}`} aria-label={liveMuted ? "Unmute microphone" : "Mute microphone"} title={liveMuted ? "Unmute" : "Mute"}>{liveMuted ? "🔇" : "🎙️"}</button>
+              <button type="button" onClick={hangupLive} className="flex h-16 w-16 items-center justify-center rounded-full bg-red-600 text-2xl font-bold text-white shadow-xl ring-4 ring-red-200 active:bg-red-700" aria-label="End live interview" title="End interview">✕</button>
+              <button type="button" onClick={toggleLiveCam} className={`flex h-14 w-14 items-center justify-center rounded-full text-xl shadow ${liveCamOff ? "bg-red-600 text-white" : "bg-slate-100 text-slate-800"}`} aria-label={liveCamOff ? "Turn camera on" : "Turn camera off"} title={liveCamOff ? "Camera on" : "Camera off"}>📷</button>
+            </div>
+            <p className="px-4 pb-4 text-center text-xs text-slate-400">Speak naturally — your interviewer can hear you. The round red button ends the call.</p>
           </section>
         )}
 

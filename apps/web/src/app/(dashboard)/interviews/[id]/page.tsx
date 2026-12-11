@@ -132,6 +132,7 @@ export default function InterviewDetailPage() {
         actions={<>
           <span className="flex items-center gap-2"><Badge value={it.status} /><ScoreBadge score={it.overallScore} /></span>
           <button className={btnPrimary} onClick={() => setInviteOpen(true)}>✉️ Invite applicant</button>
+          {it.type === "LIVE" && <Link href={`/interviews/${it.id}/live`} target="_blank" className={btnPrimary}>🎥 Join live interview (staff window)</Link>}
           <button className={btnSecondary} onClick={regenerate}>Regenerate secure link</button>
           <button className={btnPrimary} onClick={() => window.print()}>🖨️ Print / PDF report</button>
           <button className={btnDanger} disabled={busyId === "interview"} onClick={deleteInterview}>{busyId === "interview" ? "Deleting…" : "🗑️ Delete interview"}</button>

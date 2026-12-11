@@ -23,6 +23,30 @@ async function selectFlowQuestions(interview: {
   const job = interview.jobId ? await prisma.job.findFirst({ where: { id: interview.jobId }, include: { occupation: true } }) : null;
   const occId = occupation?.id || job?.occupationId || null;
   const base = { isActive: true, isApproved: true };
+  if (interview.type === "LIVE") {
+    // Staff-conducted live interview guide: intro -> live-specific questions ->
+    // occupation technical -> employer -> communication.
+    const intro = await prisma.question.findMany({ where: { ...base, category: "INTRODUCTION" }, take: 1 });
+    const live = await prisma.question.findMany({ where: { ...base, OR: [{ category: "LIVE" }, { interviewType: "LIVE" }] }, take: 4, orderBy: { createdAt: "asc" } });
+    const technical = occId
+      ? await prisma.question.findMany({ where: { ...base, occupationId: occId }, take: 3, orderBy: { createdAt: "asc" } })
+      : [];
+    const employer = await prisma.question.findMany({ where: { ...base, category: "EMPLOYER", OR: [{ employerId: interview.employerId || undefined }, { employerId: null }] }, take: 1 });
+    const communication = await prisma.question.findMany({ where: { ...base, category: "COMMUNICATION" }, take: 1 });
+    const seenLive = new Set<string>(); const outLive: { id: string; text: string; category: string | null }[] = [];
+    for (const q of [...intro, ...live, ...technical, ...employer, ...communication]) {
+      if (seenLive.has(q.id)) continue; seenLive.add(q.id); outLive.push(q);
+    }
+    if (outLive.length < 5) {
+      const extra = await prisma.question.findMany({ where: { ...base, interviewType: "LIVE" }, take: max });
+      for (const q of extra) { if (!seenLive.has(q.id)) { seenLive.add(q.id); outLive.push(q); } if (outLive.length >= max) break; }
+    }
+    if (outLive.length < 5) {
+      const anyApproved = await prisma.question.findMany({ where: { ...base }, take: max, orderBy: { createdAt: "asc" } });
+      for (const q of anyApproved) { if (!seenLive.has(q.id)) { seenLive.add(q.id); outLive.push(q); } if (outLive.length >= max) break; }
+    }
+    return outLive.slice(0, max);
+  }
   if (interview.type === "AGENCY") {
     const intro = await prisma.question.findMany({ where: { ...base, category: "INTRODUCTION" }, take: 1 });
     const agency = await prisma.question.findMany({ where: { ...base, OR: [{ category: "AGENCY" }, { interviewType: "AGENCY" }] }, take: 4, orderBy: { createdAt: "asc" } });

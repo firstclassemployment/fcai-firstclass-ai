@@ -36,6 +36,7 @@ export const INTERVIEW_STATUSES = [
 export const INTERVIEW_TYPES: Record<string,string> = {
   EMBASSY_MOCK: "Embassy Mock Interview",
   AGENCY: "Agency Interview",
+  LIVE: "Live Interview (staff-conducted)",
   EMPLOYER: "Employer Interview",
   TECHNICAL: "Occupation-Specific Technical Interview",
   COMMUNICATION: "General Communication Interview",

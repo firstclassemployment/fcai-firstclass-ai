@@ -7,7 +7,7 @@ import { PageHeader, Card, Field, TextInput, SelectInput, FormError, EmptyState,
 import InviteDialog from "@/components/InviteDialog";
 
 const STATUSES = ["", "DRAFT","PENDING","INVITATION_SENT","LINK_GENERATED","NOT_STARTED","STARTED","IN_PROGRESS","COMPLETED","EXPIRED","CANCELLED","REVIEWED"];
-const TYPES: Record<string, string> = { EMBASSY_MOCK: "Embassy Mock", AGENCY: "Agency", EMPLOYER: "Employer", TECHNICAL: "Technical (occupation)", COMMUNICATION: "Communication", PRACTICE: "Practice" };
+const TYPES: Record<string, string> = { EMBASSY_MOCK: "Embassy Mock", AGENCY: "Agency", LIVE: "Live (staff)", EMPLOYER: "Employer", TECHNICAL: "Technical (occupation)", COMMUNICATION: "Communication", PRACTICE: "Practice" };
 
 function InterviewsPage() {
   const params = useSearchParams();
@@ -76,7 +76,7 @@ function InterviewsPage() {
                   <td className="px-4 py-3 text-slate-500">{fmtDate(i.scheduledAt)}</td>
                   <td className="px-4 py-3"><Badge value={i.status} /></td>
                   <td className="px-4 py-3"><ScoreBadge score={i.overallScore} /></td>
-                  <td className="px-4 py-3"><span className="flex gap-1.5"><button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => setInviteFor(i)}>✉️ Invite</button><button className={btnDanger + " px-2.5 py-1 text-xs"} onClick={() => deleteInterview(i)}>🗑️ Delete</button></span></td>
+                  <td className="px-4 py-3"><span className="flex gap-1.5">{i.type === "LIVE" && <Link href={`/interviews/${i.id}/live`} target="_blank" className={btnSecondary + " px-2.5 py-1 text-xs"}>🎥 Live</Link>}<button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => setInviteFor(i)}>✉️ Invite</button><button className={btnDanger + " px-2.5 py-1 text-xs"} onClick={() => deleteInterview(i)}>🗑️ Delete</button></span></td>
                 </tr>
               ))}
             </tbody>

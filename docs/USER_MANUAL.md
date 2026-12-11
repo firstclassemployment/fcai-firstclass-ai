@@ -52,6 +52,14 @@ Your sidebar only shows modules your role may use.
    recalculated/cleared); edit Status/Result/Remarks/**Scheduled date**/**Assigned staff** → *Save details*;
    🗑️ *Delete interview* (header, or 🗑️ Delete in the Interviews list) permanently removes the interview with its
    recordings. All deletions/edits are audit-logged and need the *interviews:manage* permission.
+   **Live interviews (staff-conducted):** schedule with type **Live Interview** exactly like any other
+   interview (applicant gets the same secure link/invite). At the scheduled time, staff open
+   **🎥 Join live interview** on the interview page (separate window): tap Join (camera/mic), the applicant
+   joins from their link into a waiting room, then talk face-to-face. Send guide questions one at a time
+   from the Guide questions panel (they appear on the applicant’s screen), optionally **Record call**
+   (one video saved to the interview’s Recordings; only with applicant consent), take notes, then
+   **End & complete interview** to mark it Completed with duration. Applicants on mobile should open the
+   link in Chrome/Safari (see above) so camera/mic work.
 6. **Report:** *Report* tab (or Reports list) shows the branded report — use **Print / Save as PDF**. It is labelled
    advisory; share only with authorised people (passport numbers are not printed in reports).
 7. **Questions:** maintain the bank by occupation/country/employer/visa. Use *Approved answer* to version answers

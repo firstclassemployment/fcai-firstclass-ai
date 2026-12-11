@@ -168,7 +168,7 @@ export default function QuestionsPage() {
             <div className="sm:col-span-2"><Field label="Question Text *"><TextArea required value={form.text || ""} onChange={e => set("text", e.target.value)} rows={2} /></Field></div>
             <Field label="Category"><TextInput value={form.category || ""} onChange={e => set("category", e.target.value)} placeholder="INTRODUCTION, EMBASSY, TECHNICAL…" /></Field>
             <Field label="Interview Type"><SelectInput value={form.interviewType || "EMBASSY_MOCK"} onChange={e => set("interviewType", e.target.value)}>
-              {["EMBASSY_MOCK","AGENCY","EMPLOYER","TECHNICAL","COMMUNICATION","PRACTICE"].map(t => <option key={t} value={t}>{t === "AGENCY" ? "AGENCY (Agency Interview)" : t.replace(/_/g, " ")}</option>)}
+              {["EMBASSY_MOCK","AGENCY","LIVE","EMPLOYER","TECHNICAL","COMMUNICATION","PRACTICE"].map(t => <option key={t} value={t}>{t === "AGENCY" ? "AGENCY (Agency Interview)" : t === "LIVE" ? "LIVE (Live Interview)" : t.replace(/_/g, " ")}</option>)}
             </SelectInput></Field>
             <Field label="Occupation"><SelectInput value={form.occupationId || ""} onChange={e => set("occupationId", e.target.value)}><option value="">— All / generic —</option>{lookups.occupations.map((o: any) => <option key={o.id} value={o.id}>{o.name}</option>)}</SelectInput></Field>
             <Field label="Country"><SelectInput value={form.countryId || ""} onChange={e => set("countryId", e.target.value)}><option value="">— All countries —</option>{lookups.countries.map((o: any) => <option key={o.id} value={o.id}>{o.name}</option>)}</SelectInput></Field>
@@ -233,7 +233,7 @@ export default function QuestionsPage() {
             <Field label="Topic (if no occupation selected)"><TextInput value={aiForm.topic || ""} onChange={e => setAiForm({ ...aiForm, topic: e.target.value })} placeholder="e.g. Electrician safety" /></Field>
             <Field label="Country"><SelectInput value={aiForm.countryId || ""} onChange={e => setAiForm({ ...aiForm, countryId: e.target.value })}><option value="">—</option>{lookups.countries.map((o: any) => <option key={o.id} value={o.id}>{o.name}</option>)}</SelectInput></Field>
             <div className="grid grid-cols-2 gap-4">
-              <Field label="Type"><SelectInput value={aiForm.interviewType} onChange={e => setAiForm({ ...aiForm, interviewType: e.target.value })}>{["EMBASSY_MOCK","AGENCY","EMPLOYER","TECHNICAL","COMMUNICATION"].map(t => <option key={t} value={t}>{t === "AGENCY" ? "AGENCY (Agency Interview)" : t}</option>)}</SelectInput></Field>
+              <Field label="Type"><SelectInput value={aiForm.interviewType} onChange={e => setAiForm({ ...aiForm, interviewType: e.target.value })}>{["EMBASSY_MOCK","AGENCY","LIVE","EMPLOYER","TECHNICAL","COMMUNICATION"].map(t => <option key={t} value={t}>{t === "AGENCY" ? "AGENCY (Agency Interview)" : t === "LIVE" ? "LIVE (Live Interview)" : t}</option>)}</SelectInput></Field>
               <Field label="Difficulty"><SelectInput value={aiForm.difficulty} onChange={e => setAiForm({ ...aiForm, difficulty: e.target.value })}>{["EASY","MEDIUM","HARD"].map(d => <option key={d}>{d}</option>)}</SelectInput></Field>
             </div>
           </div>
