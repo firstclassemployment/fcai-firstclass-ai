@@ -649,6 +649,7 @@ function ApplicantInterviewPage() {
   const progressPct = total ? Math.round(((answered) / total) * 100) : 0;
   const sttSupported = useMemo(() => typeof window !== "undefined" && !!((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition), []);
   const isAndroid = useMemo(() => typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent || ""), []);
+  const isIOS = useMemo(() => typeof navigator !== "undefined" && /iPhone|iPad|iPod/i.test(navigator.userAgent || ""), []);
   const inAppBrowser = useMemo(() => {
     if (typeof navigator === "undefined") return false;
     const ua = navigator.userAgent || "";
@@ -686,6 +687,14 @@ function ApplicantInterviewPage() {
                 <a href={`intent://${typeof location !== "undefined" ? location.host : ""}${typeof location !== "undefined" ? location.pathname : ""}${typeof location !== "undefined" ? location.search : ""}#Intent;scheme=https;package=com.android.chrome;action=android.intent.action.VIEW;end`} className="inline-flex min-h-[44px] items-center rounded-lg bg-amber-600 px-4 py-2 text-sm font-bold text-white hover:bg-amber-500">
                   Open in Chrome
                 </a>
+              </span>
+            )}
+            {isIOS && (
+              <span className="mt-2 block space-y-1">
+                <a href={`x-safari-https://${typeof location !== "undefined" ? location.host : ""}${typeof location !== "undefined" ? location.pathname : ""}${typeof location !== "undefined" ? location.search : ""}`} className="inline-flex min-h-[44px] items-center rounded-lg bg-amber-600 px-4 py-2 text-sm font-bold text-white hover:bg-amber-500">
+                  Open in Safari
+                </a>
+                <span className="block text-xs">If the button doesn’t switch browser, tap the Safari (compass) icon in this WhatsApp browser — or copy this link and paste it into Safari.</span>
               </span>
             )}
           </div>
@@ -745,6 +754,22 @@ function ApplicantInterviewPage() {
                 <video ref={videoRef} autoPlay muted playsInline className="aspect-video w-full rounded-xl bg-slate-900 object-cover" />
                 <p className="mt-1 text-xs">{camOn ? "✅ Camera working" : "⚠️ Camera not available (you can continue without video)"}</p>
                 {!camOn && <button type="button" onClick={() => void checkDevices()} className="mt-1.5 min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50">{deviceIssue === "blocked" ? "🔄 I’ve allowed it — tap to retry" : "🎥 Allow camera & microphone"}</button>}
+                {!camOn && (deviceIssue === "blocked" || deviceIssue === "unsupported") && (isAndroid || isIOS) && (
+                  <div className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                    Camera/mic can be blocked when a link opens inside WhatsApp or another app. Please continue in your phone browser:
+                    {isAndroid && (
+                      <span className="mt-1.5 block">
+                        <a href={`intent://${typeof location !== "undefined" ? location.host : ""}${typeof location !== "undefined" ? location.pathname : ""}${typeof location !== "undefined" ? location.search : ""}#Intent;scheme=https;package=com.android.chrome;action=android.intent.action.VIEW;end`} className="inline-flex min-h-[40px] items-center rounded-lg bg-amber-600 px-3 py-1.5 font-bold text-white">Open in Chrome</a>
+                      </span>
+                    )}
+                    {isIOS && (
+                      <span className="mt-1.5 block space-y-1">
+                        <a href={`x-safari-https://${typeof location !== "undefined" ? location.host : ""}${typeof location !== "undefined" ? location.pathname : ""}${typeof location !== "undefined" ? location.search : ""}`} className="inline-flex min-h-[40px] items-center rounded-lg bg-amber-600 px-3 py-1.5 font-bold text-white">Open in Safari</a>
+                        <span className="block">Or tap the Safari (compass) icon in this browser.</span>
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
               <div>
                 <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Microphone test — speak now</p>

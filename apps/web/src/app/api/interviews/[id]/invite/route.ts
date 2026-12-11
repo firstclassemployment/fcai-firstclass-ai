@@ -56,9 +56,14 @@ export async function POST(req: Request, ctx: { params: { id: string } }) {
       if (!phone || phone.length < 9) {
         return ok({ channel, sent: false, link, reference, message, error: "No usable phone number — add the applicant's WhatsApp number to their profile, or copy the message below." });
       }
-      const waUrl = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+      // Always append the open-in-browser guidance for WhatsApp sends (even with a custom
+      // template): tapping the link inside WhatsApp's in-app browser blocks camera/mic/voice
+      // on iPhone, so applicants must continue in Chrome/Safari (portal also offers a 1-tap escape).
+      const waGuidance = "📱 Please open the link above in your phone browser (Chrome on Android / Safari on iPhone) — not inside WhatsApp — and allow Camera & Microphone. Test Sarah's voice before you begin.";
+      const waMessage = message.includes("Chrome") ? message : `${message}\n\n${waGuidance}`;
+      const waUrl = `https://wa.me/${phone}?text=${encodeURIComponent(waMessage)}`;
       await audit(u.id, "INVITE_WHATSAPP_PREPARED", "Interview", interview.id, `${reference} to ${maskPhone(phone)}`);
-      return ok({ channel, sent: false, prepared: true, waUrl, link, reference, message, phone });
+      return ok({ channel, sent: false, prepared: true, waUrl, link, reference, message: waMessage, phone });
     }
 
     // channel === "sms"

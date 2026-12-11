@@ -43,6 +43,7 @@ export function buildInviteMessage(opts: { applicantName: string; reference: str
     `Your secure interview link: ${opts.link}`,
     `Reference: ${opts.reference}`,
     `Please open the link, verify with your passport number, test your camera/microphone, and answer Sarah (our AI interviewer) when ready. The link is private to you — please do not share it.`,
+    `Important: open this link in your phone browser (Chrome on Android / Safari on iPhone), allow Camera & Microphone when asked, and keep your sound on. If it opens inside WhatsApp/Facebook, tap ⋮ → Open in Chrome (Android) or the Safari icon (iPhone) first — in-app browsers block the camera, microphone and Sarah's voice.`,
     `If the link has expired, contact First Class Employment for a new one.`,
     `— First Class Employment · FCAI – First Class AI`,
   ];
