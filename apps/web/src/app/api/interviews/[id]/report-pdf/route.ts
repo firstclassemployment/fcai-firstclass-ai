@@ -3,6 +3,16 @@ import { fail, handleError, guard, parseJsonArray } from "@/lib/api";
 import { audit } from "@/lib/auth";
 import { existsSync } from "fs";
 import PDFDocument from "pdfkit";
+// @ts-ignore - pdfkit 0.21 subpath exports have no bundled types
+import { registerStdFonts } from "pdfkit";
+// @ts-ignore - pdfkit 0.21 subpath exports have no bundled types
+import Helvetica from "pdfkit/standard-fonts/Helvetica";
+// @ts-ignore - pdfkit 0.21 subpath exports have no bundled types
+import HelveticaBold from "pdfkit/standard-fonts/HelveticaBold";
+
+// pdfkit cannot locate its standard fonts once bundled (Hostinger/production);
+// register them explicitly from package data so Helvetica always works.
+try { registerStdFonts(Helvetica, HelveticaBold); } catch { /* already registered / older pdfkit */ }
 
 // Always dynamic: reads DB at request time (must NOT prerender at build).
 export const dynamic = "force-dynamic";
