@@ -35,6 +35,10 @@ class FCAI_WP_Admin {
         add_action('admin_menu', array($this, 'menus'));
         add_action('admin_init', array($this, 'register_settings'));
         add_action('admin_enqueue_scripts', array($this, 'enqueue'));
+        // Project font (Maersk Text, embedded in assets/fonts) on the public
+        // website + WP login screen — late priority so it wins over theme fonts.
+        add_action('wp_enqueue_scripts', array($this, 'enqueue_frontend'), 999);
+        add_action('login_enqueue_scripts', array($this, 'enqueue_frontend'), 999);
         add_action('wp_ajax_fcai_create_interview', array($this, 'ajax_create_interview'));
         add_action('wp_ajax_fcai_sync_interview', array($this, 'ajax_sync_interview'));
     }
@@ -71,6 +75,10 @@ class FCAI_WP_Admin {
 
     public function sanitize_key($value) {
         return sanitize_text_field($value);
+    }
+
+    public function enqueue_frontend() {
+        wp_enqueue_style('fcai-front', FCAI_WP_URL . 'assets/frontend.css', array(), FCAI_WP_VERSION);
     }
 
     public function enqueue($hook) {

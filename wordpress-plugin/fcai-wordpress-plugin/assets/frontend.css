@@ -1,0 +1,19 @@
+/* FCAI project font on the public website + WP login: Maersk Text (embedded from
+   assets/fonts/, downloaded from designsystem.maersk.com). Enqueued late
+   (priority 999) so it wins over the theme's font-family on body. */
+@font-face { font-family: "Maersk Text"; src: url("fonts/MaerskText-Light.woff2") format("woff2"), url("fonts/MaerskText-Light.ttf") format("truetype"); font-weight: 300; font-style: normal; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("fonts/MaerskText-Regular.woff2") format("woff2"), url("fonts/MaerskText-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("fonts/MaerskText-Medium.woff2") format("woff2"), url("fonts/MaerskText-Medium.ttf") format("truetype"); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("fonts/MaerskText-SemiBold.woff2") format("woff2"), url("fonts/MaerskText-SemiBold.ttf") format("truetype"); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("fonts/MaerskText-Bold.woff2") format("woff2"), url("fonts/MaerskText-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("fonts/MaerskText-LightItalic.woff2") format("woff2"), url("fonts/MaerskText-LightItalic.ttf") format("truetype"); font-weight: 300; font-style: italic; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("fonts/MaerskText-Italic.woff2") format("woff2"), url("fonts/MaerskText-Italic.ttf") format("truetype"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("fonts/MaerskText-MediumItalic.woff2") format("woff2"), url("fonts/MaerskText-MediumItalic.ttf") format("truetype"); font-weight: 500; font-style: italic; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("fonts/MaerskText-SemiBoldItalic.woff2") format("woff2"), url("fonts/MaerskText-SemiBoldItalic.ttf") format("truetype"); font-weight: 600; font-style: italic; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("fonts/MaerskText-BoldItalic.woff2") format("woff2"), url("fonts/MaerskText-BoldItalic.ttf") format("truetype"); font-weight: 700; font-style: italic; font-display: swap; }
+
+body { font-family: "Maersk Text", "Maersk Text Regular", Inter, "Segoe UI", Arial, sans-serif; }
+body input, body button, body select, body textarea { font-family: inherit; }
+/* Official WordPress login screen (wp-login.php) */
+html body.login { font-family: "Maersk Text", "Maersk Text Regular", Inter, "Segoe UI", Arial, sans-serif; }
+html body.login input, html body.login button, html body.login select, html body.login textarea { font-family: inherit; }
