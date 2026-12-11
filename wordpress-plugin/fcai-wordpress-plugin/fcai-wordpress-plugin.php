@@ -3,7 +3,7 @@
  * Plugin Name:       FCAI – First Class AI Interview Integration
  * Plugin URI:        https://jobapp.lk
  * Description:        Connects JobApp.lk to the FCAI central platform (First Class Employment) — create embassy mock interviews, generate secure applicant links, and view status/results.
- * Version:           1.0.2
+ * Version:           1.0.3
  * Author:            First Class Employment (Private) Limited
  * Author URI:        https://jobapp.lk
  * License:           GPL-2.0-or-later
@@ -19,7 +19,7 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
-define('FCAI_WP_VERSION', '1.0.2');
+define('FCAI_WP_VERSION', '1.0.3');
 define('FCAI_WP_DIR', plugin_dir_path(__FILE__));
 define('FCAI_WP_URL', plugin_dir_url(__FILE__));
 

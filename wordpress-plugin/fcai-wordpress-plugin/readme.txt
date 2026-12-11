@@ -4,7 +4,7 @@ Tags: recruitment, interview, ai, embassy-mock-interview, jobapp
 Requires at least: 5.8
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.0.2
+Stable tag: 1.0.3
 License: GPLv2 or later
 
 Connects JobApp.lk to the central FCAI platform by First Class Employment (Private) Limited, Sri Lanka.

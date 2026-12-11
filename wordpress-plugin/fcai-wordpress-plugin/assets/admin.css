@@ -1,4 +1,7 @@
+@font-face { font-family: "Maersk Text"; src: url("fonts/MaerskText-Regular.woff2") format("woff2"), url("fonts/MaerskText-Regular.ttf") format("truetype"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Maersk Text"; src: url("fonts/MaerskText-Bold.woff2") format("woff2"), url("fonts/MaerskText-Bold.ttf") format("truetype"); font-weight: 700; font-style: normal; font-display: swap; }
 .fcai-wrap { font-family: "Maersk Text", "Maersk Text Regular", Inter, ui-sans-system, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+.fcai-wrap button, .fcai-wrap input, .fcai-wrap select, .fcai-wrap textarea { font-family: inherit; }
 .fcai-wrap .fcai-sub { color: #50575e; margin-top: 0; }
 .fcai-cards { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
 .fcai-card { background: #fff; border: 1px solid #dcdcde; border-top: 4px solid #1e40af; border-radius: 8px; padding: 16px 20px; min-width: 160px; }
