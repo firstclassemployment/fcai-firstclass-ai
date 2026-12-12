@@ -15,6 +15,8 @@ export default function SettingsPage() {
   const [logoVersion, setLogoVersion] = useState("");
   const [logoBusy, setLogoBusy] = useState(false);
   const logoInputRef = useRef<HTMLInputElement>(null);
+  const [dialogCreds, setDialogCreds] = useState<any>({ username: "", mask: "FIRST CLASS", password: "" });
+  const [dialogBusy, setDialogBusy] = useState(false);
   const [avatarVersion, setAvatarVersion] = useState("");
   const [avatarBusy, setAvatarBusy] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
@@ -44,6 +46,17 @@ export default function SettingsPage() {
     setLogoBusy(false);
   }
 
+  async function saveDialogCreds(test = false) {
+    setDialogBusy(true); setErr(""); setMsg("");
+    try {
+      const r = await apiPut("/api/settings/dialog-esms", test
+        ? { test: true, username: dialogCreds.username || undefined, password: dialogCreds.password || undefined }
+        : { username: dialogCreds.username, password: dialogCreds.password || undefined, mask: dialogCreds.mask });
+      if (test) setMsg(r.ok ? `✓ ${r.message}` : `✗ ${r.message}`);
+      else { setMsg(r.message || "Dialog eSMS settings saved."); setDialogCreds((c: any) => ({ ...c, password: "", hasPassword: true, source: "settings" })); }
+    } catch (e: any) { setErr(e.message); }
+    setDialogBusy(false);
+  }
   async function uploadSarahAvatar() {
     const file = avatarInputRef.current?.files?.[0];
     if (!file) return;
@@ -76,6 +89,7 @@ export default function SettingsPage() {
       setWeights(d.settings?.scoringWeights || { relevance: 20, accuracy: 25, completeness: 15, professionalKnowledge: 15, communication: 15, consistency: 10 });
       setSarah(d.settings?.sarah || {});
       setInterview(d.settings?.interview || { linkTtlHours: 72, maxQuestions: 12, passMark: 60 });
+      apiGet("/api/settings/dialog-esms").then((dc: any) => setDialogCreds({ username: dc.username || "", mask: dc.mask || "FIRST CLASS", password: "", hasPassword: !!dc.hasPassword, source: dc.source || "none" })).catch(() => null);
     } catch (e: any) { setErr(e.message); }
   }, []);
   useEffect(() => { load(); }, [load]);
@@ -195,6 +209,26 @@ export default function SettingsPage() {
 
         <button className={btnPrimary}>Save settings</button>
       </form>
+
+      <Card className="mt-6 p-6">
+        <h3 className="mb-1 font-bold text-brand-900">Dialog eSMS — SMS Sending (OTP &amp; Invites)</h3>
+        <p className="mb-4 text-sm text-slate-500">
+          Credentials for the Dialog eSMS API used to text 6-digit login codes and interview invitations.
+          Saved securely on the server (the password is never shown in the browser). These settings are used when the
+          server environment variables <code>DIALOG_ESMS_USERNAME</code>/<code>DIALOG_ESMS_PASSWORD</code> are not set.
+          Current source: <strong>{dialogCreds.source === "settings" ? "saved in Settings below" : dialogCreds.source === "environment" ? "server environment" : "not configured"}</strong>
+          {dialogCreds.hasPassword ? " · password saved ✓" : " · no password saved yet"}.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="API Username"><TextInput value={dialogCreds.username || ""} onChange={e => setDialogCreds({ ...dialogCreds, username: e.target.value })} placeholder="e.g. firstclassAPI" autoComplete="off" /></Field>
+          <Field label="API Password" hint={dialogCreds.hasPassword ? "Saved — leave blank to keep the current password." : "Enter the Dialog eSMS API password."}><TextInput type="password" value={dialogCreds.password || ""} onChange={e => setDialogCreds({ ...dialogCreds, password: e.target.value })} autoComplete="new-password" placeholder={dialogCreds.hasPassword ? "•••••••• (saved)" : ""} /></Field>
+          <Field label="Sender Mask (max 11 chars)"><TextInput value={dialogCreds.mask || ""} onChange={e => setDialogCreds({ ...dialogCreds, mask: e.target.value })} placeholder="FIRST CLASS" /></Field>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button type="button" className={btnPrimary} disabled={dialogBusy} onClick={() => void saveDialogCreds(false)}>{dialogBusy ? "Working…" : "Save Dialog eSMS settings"}</button>
+          <button type="button" className={btnSecondary} disabled={dialogBusy} onClick={() => void saveDialogCreds(true)}>Test connection (login only, no SMS sent)</button>
+        </div>
+      </Card>
 
       <Card className="mt-6 p-6">
         <h3 className="mb-3 font-bold text-brand-900">API Configurations (DB)</h3>

@@ -8,7 +8,15 @@ export async function GET() {
     await guard("dashboard:view");
     const rows = await prisma.systemSetting.findMany({ orderBy: { key: "asc" } });
     const settings: Record<string, unknown> = {};
-    for (const r of rows) { try { settings[r.key] = JSON.parse(r.value); } catch { settings[r.key] = r.value; } }
+    let storedDialog: any = null;
+    for (const r of rows) {
+      // Server-side secrets / runtime state must never be returned to the browser.
+      if (r.key === "dialogEsmsCreds" || r.key === "wordpressApiKey" || r.key.startsWith("otp:") || r.key.startsWith("livecall:")) {
+        if (r.key === "dialogEsmsCreds") { try { storedDialog = JSON.parse(r.value); } catch { /* ignore */ } }
+        continue;
+      }
+      try { settings[r.key] = JSON.parse(r.value); } catch { settings[r.key] = r.value; }
+    }
     const apis = await prisma.apiConfiguration.findMany({ orderBy: { provider: "asc" } });
     return ok({ settings, apiConfigurations: apis, aiHealth: await aiHealth(),
       envFlags: {
@@ -17,7 +25,7 @@ export async function GET() {
         ANTHROPIC_MODEL: process.env.ANTHROPIC_MODEL || "claude-sonnet-4-5",
         hasAnthropicKey: !!process.env.ANTHROPIC_API_KEY, hasWordpressKey: !!process.env.WORDPRESS_API_KEY,
         hasSmtp: !!process.env.SMTP_HOST, SMTP_HOST: process.env.SMTP_HOST || "", SMTP_PORT: process.env.SMTP_PORT || "", SMTP_USERNAME: process.env.SMTP_USERNAME || "", SMTP_FROM: process.env.SMTP_FROM || "", hasSmtpPassword: !!process.env.SMTP_PASSWORD,
-        dialogEsmsUsername: process.env.DIALOG_ESMS_USERNAME || "", dialogEsmsMasks: [process.env.DIALOG_ESMS_MASK, process.env.DIALOG_ESMS_MASK2].filter(Boolean), hasDialogEsmsPassword: !!process.env.DIALOG_ESMS_PASSWORD,
+        dialogEsmsUsername: storedDialog?.username || process.env.DIALOG_ESMS_USERNAME || "", dialogEsmsMasks: [storedDialog?.mask, process.env.DIALOG_ESMS_MASK, process.env.DIALOG_ESMS_MASK2].filter(Boolean), hasDialogEsmsPassword: !!(storedDialog?.password || process.env.DIALOG_ESMS_PASSWORD), hasStoredDialogEsms: !!storedDialog?.password,
         APP_URL: process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "",
         INTERVIEW_LINK_BASE: process.env.INTERVIEW_LINK_BASE || "",
       } });

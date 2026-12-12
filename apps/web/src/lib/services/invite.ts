@@ -179,11 +179,43 @@ async function dialogLogin(loginUrl: string, username: string, password: string)
 
 export interface DialogSendResult { sent: boolean; message: string; campaignId?: string; transactionId?: string }
 
+/** Dialog eSMS credentials saved by Super Admin in Settings (DB SystemSetting `dialogEsmsCreds`).
+ *  Used as fallback when env vars are not set on the server (e.g. Hostinger panel). */
+export async function getStoredDialogCreds(): Promise<{ username: string; password: string; mask: string } | null> {
+  try {
+    const row = await prisma.systemSetting.findUnique({ where: { key: "dialogEsmsCreds" } });
+    if (!row) return null;
+    const v = JSON.parse(row.value);
+    if (v && typeof v.username === "string" && typeof v.password === "string" && v.username && v.password) {
+      return { username: v.username, password: v.password, mask: typeof v.mask === "string" ? v.mask : "" };
+    }
+  } catch { /* ignore */ }
+  return null;
+}
+
+/** Verify Dialog eSMS credentials by attempting a login (no SMS sent). */
+export async function testDialogLogin(username?: string, password?: string): Promise<{ ok: boolean; message: string }> {
+  const stored = await getStoredDialogCreds().catch(() => null);
+  const u = username || stored?.username || process.env.DIALOG_ESMS_USERNAME || "";
+  const p = password || stored?.password || process.env.DIALOG_ESMS_PASSWORD || "";
+  if (!u || !p) return { ok: false, message: "Dialog eSMS credentials are missing — save them in Settings → Dialog eSMS, or set DIALOG_ESMS_USERNAME/DIALOG_ESMS_PASSWORD in the server environment." };
+  const { loginUrl } = dialogHosts(undefined);
+  const login = await dialogLogin(loginUrl, u, p);
+  return login.token ? { ok: true, message: "Dialog eSMS login succeeded — credentials are valid." } : { ok: false, message: login.message || "Dialog eSMS login failed." };
+}
+
 export async function sendSmsDialog(opts: { username?: string; password?: string; phone: string; message: string; sourceAddress?: string; baseUrl?: string; paymentMethod?: number }): Promise<DialogSendResult> {
-  const username = opts.username || process.env.DIALOG_ESMS_USERNAME || "";
-  const password = opts.password || process.env.DIALOG_ESMS_PASSWORD || "";
-  if (!username || !password) return { sent: false, message: "Dialog eSMS credentials are missing — enter the API username/password in the SMS dialog, or set DIALOG_ESMS_USERNAME/DIALOG_ESMS_PASSWORD in the server .env." };
-  opts = { ...opts, username, password, sourceAddress: opts.sourceAddress || process.env.DIALOG_ESMS_MASK || undefined };
+  let username = opts.username || "";
+  let password = opts.password || "";
+  let storedMask = "";
+  if (!username || !password) {
+    const stored = await getStoredDialogCreds().catch(() => null);
+    if (stored) { username = username || stored.username; password = password || stored.password; storedMask = stored.mask || ""; }
+  }
+  username = username || process.env.DIALOG_ESMS_USERNAME || "";
+  password = password || process.env.DIALOG_ESMS_PASSWORD || "";
+  if (!username || !password) return { sent: false, message: "Dialog eSMS credentials are missing — save them in Settings → Dialog eSMS (Super Admin), enter them in the SMS dialog, or set DIALOG_ESMS_USERNAME/DIALOG_ESMS_PASSWORD in the server environment." };
+  opts = { ...opts, username, password, sourceAddress: opts.sourceAddress || process.env.DIALOG_ESMS_MASK || storedMask || undefined };
   const { loginUrl, sendBase } = dialogHosts(opts.baseUrl);
   const mobile = normalizeMsisdn9(opts.phone);
   if (!/^7\d{8}$/.test(mobile)) return { sent: false, message: `Phone number "${opts.phone}" could not be normalised to a Sri Lankan mobile (expected 07XXXXXXXX).` };
