@@ -86,9 +86,16 @@ export default function InviteDialog({ interview, open, onClose }: { interview: 
   return (
     <Modal open={open} title={`Invite applicant — ${interview.reference}`} onClose={onClose} wide>
       <div className="mb-4 flex flex-wrap gap-2">
-        {([["email", "✉️ Email"], ["whatsapp", "💬 WhatsApp (no API)"], ["sms", "📱 SMS (eSMS)"]] as [Channel, string][]).map(([c, label]) => (
+        {([["email", "Email"], ["whatsapp", "💬 WhatsApp (no API)"], ["sms", "📱 SMS (eSMS)"]] as [Channel, string][]).map(([c, label]) => (
           <button key={c} type="button" onClick={() => { setChannel(c); setErr(""); }}
-            className={channel === c ? btnPrimary : btnSecondary}>{label}</button>
+            className={channel === c ? btnPrimary : btnSecondary}>
+            {c === "email" && (
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={`h-4 w-4 ${channel === c ? "text-white" : "text-brand-600"}`} aria-hidden="true">
+                <rect x="2" y="4" width="20" height="16" rx="2" /><path d="m22 7-10 6L2 7" />
+              </svg>
+            )}
+            {label}
+          </button>
         ))}
       </div>
 
