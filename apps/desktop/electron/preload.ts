@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld("fcaiDesktop", {
   syncLogoToServer: () => ipcRenderer.invoke("fcai:sync-logo-to-server"),
   openLogFolder: () => ipcRenderer.invoke("fcai:open-log-folder"),
   openApp: () => ipcRenderer.invoke("fcai:open-app"),
+  signOut: () => ipcRenderer.invoke("fcai:sign-out"),
   showSettings: () => ipcRenderer.invoke("fcai:show-settings"),
   checkServer: (serverUrl: string) => ipcRenderer.invoke("fcai:check-server", serverUrl),
   getLogPath: () => ipcRenderer.invoke("fcai:log-path"),

@@ -251,6 +251,10 @@ export default function App() {
               style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: accent, color: onAccent, fontWeight: 800, cursor: "pointer", flex: 1 }}>
               Save &amp; open FCAI
             </button>
+            <button onClick={async () => { setErr(""); setMsg(""); try { const r = await bridge?.signOut(); if (r?.ok) setMsg("Signed out of FCAI on this PC — your session and stored web data were cleared. Sign in again from FCAI when needed."); else setErr(`Sign out failed: ${r?.error || "unknown error"}`); } catch (e: any) { setErr(`Sign out failed: ${e?.message || e}`); } }} disabled={!bridge}
+              style={{ padding: "10px 18px", borderRadius: 8, border: "none", background: "#dc2626", color: "#fff", fontWeight: 800, cursor: "pointer" }}>
+              ⏻ Sign out of FCAI
+            </button>
           </div>
         </section>
 

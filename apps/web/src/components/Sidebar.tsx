@@ -31,19 +31,23 @@ export default function Sidebar() {
     apiGet("/api/auth/me").then(d => { setUser(d.user); setPerms(d.permissions || []); }).catch(() => router.push("/login"));
   }, [router]);
 
-  async function logout() { await apiPost("/api/auth/logout").catch(() => null); router.push("/login"); }
+  async function logout() {
+    if (!confirm("Sign out of FCAI?\n\nYour session will end on this device. You will need to sign in again (email+password or mobile OTP) to continue.")) return;
+    await apiPost("/api/auth/logout").catch(() => null);
+    router.push("/login"); router.refresh();
+  }
 
   const visible = NAV.filter(n => !n.perm || perms.includes(n.perm) || user?.role === "SUPER_ADMIN");
   const nav = (
     <>
-      <div className="flex items-center gap-3 px-5 py-5">
+      <div className="flex shrink-0 items-center gap-3 px-5 py-5">
         <BrandLogo size={44} tileClassName="flex items-center justify-center rounded-xl bg-gold font-black text-brand-900" />
         <div>
           <p className="text-base font-bold leading-tight text-white">FCAI</p>
           <p className="text-[11px] leading-tight text-brand-100/80">First Class Employment (Pvt) Ltd</p>
         </div>
       </div>
-      <nav className="flex-1 space-y-1 px-3 pb-4">
+      <nav className="min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pb-4">
         {visible.map(n => {
           const active = pathname === n.href || pathname.startsWith(n.href + "/");
           return (
@@ -54,10 +58,10 @@ export default function Sidebar() {
           );
         })}
       </nav>
-      <div className="border-t border-white/10 px-5 py-4">
+      <div className="shrink-0 border-t border-white/10 px-5 py-4">
         <p className="truncate text-sm font-semibold text-white">{user?.fullName || "…"}</p>
         <p className="truncate text-xs text-brand-100/70">{user?.roleName || ""}</p>
-        <button onClick={logout} className="mt-3 w-full rounded-lg bg-white/10 px-3 py-2 text-sm font-semibold text-white hover:bg-white/20">Sign out</button>
+        <button onClick={logout} className="mt-3 w-full rounded-lg bg-red-600/90 px-3 py-2.5 text-sm font-bold text-white shadow hover:bg-red-500" title="End this session on this device">⏻ Sign out</button>
       </div>
     </>
   );

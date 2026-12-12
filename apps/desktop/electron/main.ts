@@ -144,6 +144,7 @@ function buildMenu() {
       submenu: [
         { label: "Open FCAI", accelerator: "CommandOrControl+Enter", click: () => showCentralApp() },
         { label: "Settings…", accelerator: "CommandOrControl+,", click: () => showConnectionScreen() },
+        { label: "Sign Out of FCAI", click: () => { void signOutOfFcai(); } },
         { type: "separator" },
         { label: "Reload", accelerator: "CommandOrControl+R", role: "reload" },
         { label: "Toggle Developer Tools", accelerator: "CommandOrControl+Shift+I", role: "toggleDevTools" },
@@ -263,6 +264,42 @@ function showCentralApp() {
     log(`Central app load failed: ${String(e)}`);
     showConnectionScreen();
   });
+}
+
+/**
+ * Sign out of the FCAI web session on this PC: call the server logout
+ * (ends the httpOnly session cookie), clear cookies/web storage for the
+ * FCAI origin, then return to the desktop Settings screen.
+ */
+async function signOutOfFcai(): Promise<{ ok: boolean; error?: string }> {
+  if (!mainWindow) return { ok: false, error: "Window not ready" };
+  const origin = originOf(centralUrl);
+  try {
+    try {
+      await Promise.race([
+        mainWindow.loadURL(centralUrl),
+        new Promise((_res, rej) => setTimeout(() => rej(new Error("load timeout")), 8000)),
+      ]);
+    } catch { /* server unreachable — still clear local data below */ }
+    try {
+      await mainWindow.webContents.executeJavaScript(
+        `fetch(location.origin + "/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => null)`
+      );
+    } catch { /* not on the FCAI origin — storage clear below still applies */ }
+    try {
+      await mainWindow.webContents.session.clearStorageData({
+        storages: ["cookies", "localstorage", "sessionstorage", "indexdb", "cachestorage"],
+        origin,
+      } as any);
+    } catch { /* older Electron: clear everything */ 
+      try { await mainWindow.webContents.session.clearStorageData(); } catch { /* ignore */ }
+    }
+    log("Signed out of FCAI on this PC (session + web storage cleared).");
+    showConnectionScreen();
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
 }
 
 let updaterReady = false;
@@ -478,6 +515,7 @@ ipcMain.handle("fcai:open-log-folder", async () => {
 });
 ipcMain.handle("fcai:show-settings", () => { showConnectionScreen(); return { ok: true }; });
 ipcMain.handle("fcai:open-app", () => { showCentralApp(); return { ok: true }; });
+ipcMain.handle("fcai:sign-out", async () => signOutOfFcai());
 ipcMain.handle("fcai:check-server", async (_event, serverUrl: string) => {
   const base = String(serverUrl || centralUrl).replace(/\/$/, "");
   try {

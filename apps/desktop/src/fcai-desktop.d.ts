@@ -33,6 +33,7 @@ export interface FcaiDesktopBridge {
   syncLogoToServer: () => Promise<{ ok: boolean; error?: string }>;
   openLogFolder: () => Promise<{ ok: boolean; error?: string; folder?: string }>;
   openApp: () => Promise<{ ok: boolean }>;
+  signOut: () => Promise<{ ok: boolean; error?: string }>;
   showSettings: () => Promise<{ ok: boolean }>;
   checkServer: (serverUrl: string) => Promise<{ ok: boolean; status?: number; provider?: string | null; error?: string; detail?: unknown }>;
   getLogPath: () => Promise<string>;

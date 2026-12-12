@@ -21,7 +21,11 @@ export async function createSession(user: SessionUser) {
   cookies().set(COOKIE, token, { httpOnly: true, sameSite: "lax", path: "/", maxAge: 8 * 3600, secure: process.env.NODE_ENV === "production" });
   return token;
 }
-export function destroySession() { cookies().delete(COOKIE); }
+export function destroySession() {
+  // Explicitly expire the cookie with the same attributes it was set with,
+  // so the browser reliably drops the session on sign-out.
+  cookies().set(COOKIE, "", { httpOnly: true, sameSite: "lax", path: "/", maxAge: 0, secure: process.env.NODE_ENV === "production" });
+}
 
 export async function getSessionUser(): Promise<SessionUser | null> {
   const t = cookies().get(COOKIE)?.value;
