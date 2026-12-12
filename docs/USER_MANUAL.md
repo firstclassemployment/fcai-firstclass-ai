@@ -8,6 +8,8 @@
 **Report Viewer** (read reports/dashboard) · **Employer User** (restricted reports; never passport/contact PII).
 Your sidebar only shows modules your role may use.
 
+**Signing in (two options on the login page):** (1) **Email + Password** as before; or (2) **Mobile OTP** — enter the mobile number registered on your staff account (Super Admin sets it in *Staff & Roles → Edit → Mobile Number*), choose **SMS** (6-digit code texted from the “FIRST CLASS” Dialog eSMS mask) or **Email** (code emailed to your registered address from the company mailbox), then enter the code within 10 minutes (resend available after 30s; 5 attempts max). Staff without a registered mobile use email+password.
+
 ## Staff workflow
 1. **Set up reference data once:** Countries (embassy, documents, procedures — verify and edit the seeded text) →
    Employers → Occupations & Jobs (the job drives Sarah's questions) → Visa Categories.

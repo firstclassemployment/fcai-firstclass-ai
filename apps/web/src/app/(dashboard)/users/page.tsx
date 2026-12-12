@@ -57,13 +57,13 @@ export default function UsersPage() {
             <tbody>
               {users.map(u => (
                 <tr key={u.id} className="border-b last:border-0 hover:bg-slate-50">
-                  <td className="px-4 py-3"><span className="font-semibold text-brand-900">{u.fullName}</span><span className="block text-xs text-slate-400">{u.email}</span></td>
+                  <td className="px-4 py-3"><span className="font-semibold text-brand-900">{u.fullName}</span><span className="block text-xs text-slate-400">{u.email}{u.telephone ? ` · 📱 ${u.telephone}` : ""}</span></td>
                   <td className="px-4 py-3">{u.role?.description || u.role?.name}</td>
                   <td className="max-w-[260px] px-4 py-3 text-xs text-slate-500">{(roles.find(r => r.id === u.roleId)?.permissions || []).map((p: any) => p.permission.code).join(", ") || "—"}</td>
                   <td className="px-4 py-3 text-slate-500">{fmtDate(u.lastLoginAt)}</td>
                   <td className="px-4 py-3"><Badge value={u.isActive ? "ACTIVE" : "INACTIVE"} /></td>
                   <td className="whitespace-nowrap px-4 py-3 text-right">
-                    <button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => { setEditing(u); setForm({ fullName: u.fullName, email: u.email, roleId: u.roleId, isActive: u.isActive, password: "" }); setModal(true); }}>Edit</button>{" "}
+                    <button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => { setEditing(u); setForm({ fullName: u.fullName, email: u.email, telephone: u.telephone || "", roleId: u.roleId, isActive: u.isActive, password: "" }); setModal(true); }}>Edit</button>{" "}
                     <button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => toggle(u)}>{u.isActive ? "Deactivate" : "Activate"}</button>{" "}
                     {u.isActive ? (
                       <button className={btnDanger} onClick={() => remove(u)}>Deactivate</button>
@@ -96,6 +96,7 @@ export default function UsersPage() {
           <div className="grid gap-4">
             <Field label="Full Name *"><TextInput required value={form.fullName || ""} onChange={e => setForm({ ...form, fullName: e.target.value })} /></Field>
             <Field label="Email *"><TextInput type="email" required value={form.email || ""} onChange={e => setForm({ ...form, email: e.target.value })} /></Field>
+            <Field label="Mobile Number (for OTP login)" hint="Sri Lankan number, e.g. 0771234567. This staff member can then sign in with a 6-digit SMS/email code instead of a password."><TextInput type="tel" inputMode="tel" value={form.telephone || ""} onChange={e => setForm({ ...form, telephone: e.target.value })} placeholder="0771234567" /></Field>
             <Field label={editing ? "New Password (blank = unchanged)" : "Password *"}><TextInput type="password" required={!editing} value={form.password || ""} onChange={e => setForm({ ...form, password: e.target.value })} autoComplete="new-password" /></Field>
             <Field label="Role *"><SelectInput required value={form.roleId || ""} onChange={e => setForm({ ...form, roleId: e.target.value })}><option value="">— Select role —</option>{roles.map(r => <option key={r.id} value={r.id}>{r.description || r.name} ({r.name})</option>)}</SelectInput></Field>
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!form.isActive} onChange={e => setForm({ ...form, isActive: e.target.checked })} className="h-4 w-4" /> Active account</label>
