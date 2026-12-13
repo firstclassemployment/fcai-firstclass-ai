@@ -62,7 +62,9 @@ if (devOtp) {
 
 // Email-identifier flow: type the registered EMAIL, code arrives by email from the admin mailbox
 const reqEmailId = await req("/api/auth/otp/request", { method: "POST", body: { email: tempEmail, channel: "email" }, useCookie: false });
-check("OTP request by email identifier accepted", reqEmailId.status === 200, `status=${reqEmailId.status} sent=${reqEmailId.j.data?.sent}`);
+// 429 is also correct here when the earlier mobile-channel OTP is still in its 30s cooldown
+// (same per-user record) and no devOtp was returned to consume it.
+check("OTP request by email identifier accepted", reqEmailId.status === 200 || reqEmailId.status === 429, `status=${reqEmailId.status} sent=${reqEmailId.j.data?.sent}`);
 const devOtp2 = reqEmailId.j.data?.devOtp || null;
 const badEmailVerify = await req("/api/auth/otp/verify", { method: "POST", body: { email: tempEmail, otp: devOtp2 === "000000" ? "000001" : "000000" }, useCookie: false });
 check("wrong OTP via email identifier -> 401", badEmailVerify.status === 401, `status=${badEmailVerify.status}`);
