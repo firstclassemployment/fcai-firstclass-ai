@@ -8,9 +8,13 @@ import { verifyOtp } from "@/lib/services/otp";
 export async function POST(req: Request) {
   try {
     const b = await jsonBody(req);
+    const emailInput = typeof b.email === "string" ? b.email.trim().toLowerCase() : "";
     const nine = normalizeMobile9(b.mobile ?? b.phone ?? "");
-    if (!nine) return fail("Enter a valid Sri Lankan mobile number (e.g. 0771234567).", 400);
-    const user = await findUserByMobile9(nine);
+    if (!emailInput && !nine) return fail("Enter your registered mobile number or email address.", 400);
+    if (emailInput && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailInput)) return fail("Enter a valid email address.", 400);
+    const user = emailInput
+      ? await prisma.user.findUnique({ where: { email: emailInput }, include: { role: true } })
+      : await findUserByMobile9(nine || "");
     if (!user || !user.isActive) return fail("Invalid or expired code. Please request a new code.", 401);
     const valid = await verifyOtp(user.id, String(b.otp ?? ""));
     if (!valid) return fail("Invalid or expired code. Please request a new code.", 401);

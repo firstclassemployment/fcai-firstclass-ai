@@ -60,6 +60,21 @@ if (devOtp) {
   console.log("SKIP correct-OTP sign-in (no devOtp on this server)");
 }
 
+// Email-identifier flow: type the registered EMAIL, code arrives by email from the admin mailbox
+const reqEmailId = await req("/api/auth/otp/request", { method: "POST", body: { email: tempEmail, channel: "email" }, useCookie: false });
+check("OTP request by email identifier accepted", reqEmailId.status === 200, `status=${reqEmailId.status} sent=${reqEmailId.j.data?.sent}`);
+const devOtp2 = reqEmailId.j.data?.devOtp || null;
+const badEmailVerify = await req("/api/auth/otp/verify", { method: "POST", body: { email: tempEmail, otp: devOtp2 === "000000" ? "000001" : "000000" }, useCookie: false });
+check("wrong OTP via email identifier -> 401", badEmailVerify.status === 401, `status=${badEmailVerify.status}`);
+if (devOtp2) {
+  const goodEmail = await req("/api/auth/otp/verify", { method: "POST", body: { email: tempEmail, otp: devOtp2 }, useCookie: false });
+  check("correct OTP via email identifier -> signed in", goodEmail.status === 200 && goodEmail.j.data?.user?.email === tempEmail, `status=${goodEmail.status}`);
+} else {
+  console.log("SKIP correct-code sign-in via email identifier (no devOtp on this server) — verified locally");
+}
+const badFmt = await req("/api/auth/otp/request", { method: "POST", body: { email: "not-an-email", channel: "email" }, useCookie: false });
+check("invalid email format -> 400", badFmt.status === 400, `status=${badFmt.status}`);
+
 // Cleanup: re-login as admin, deactivate then permanently delete temp user
 await req("/api/auth/login", { method: "POST", body: { email: "admin@firstclassemployment.com", password: process.env.ADMIN_PW || "Admin@123" } });
 if (tempId) {

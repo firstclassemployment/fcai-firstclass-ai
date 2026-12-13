@@ -31,6 +31,7 @@ export default function LoginPage() {
   const [email, setEmail] = useState("admin@firstclassemployment.com");
   const [password, setPassword] = useState("");
   const [mobile, setMobile] = useState("");
+  const [otpEmail, setOtpEmail] = useState("");
   const [channel, setChannel] = useState<"sms" | "email">("sms");
   const [otpStep, setOtpStep] = useState(false);
   const [otp, setOtp] = useState("");
@@ -57,7 +58,7 @@ export default function LoginPage() {
     if (ev) ev.preventDefault();
     setErr(""); setMsg(""); setBusy(true);
     try {
-      const r = await apiPost("/api/auth/otp/request", { mobile, channel });
+      const r = await apiPost("/api/auth/otp/request", channel === "email" ? { email: otpEmail, channel } : { mobile, channel });
       setOtpStep(true);
       setCooldown(30);
       setMsg(r.message || "If this number is registered, a 6-digit code has been sent.");
@@ -68,7 +69,7 @@ export default function LoginPage() {
   async function verifyOtp(ev: React.FormEvent) {
     ev.preventDefault(); setErr(""); setMsg(""); setBusy(true);
     try {
-      await apiPost("/api/auth/otp/verify", { mobile, otp });
+      await apiPost("/api/auth/otp/verify", channel === "email" ? { email: otpEmail, otp } : { mobile, otp });
       router.push("/dashboard"); router.refresh();
     } catch (ex: any) { setErr(ex.message || "Invalid code. Please try again."); } finally { setBusy(false); }
   }
@@ -119,11 +120,7 @@ export default function LoginPage() {
             </form>
           ) : !otpStep ? (
             <form onSubmit={requestOtp}>
-              <h2 className="mb-4 text-lg font-bold text-brand-900">Sign in with mobile OTP</h2>
-              <label className="mb-3 block">
-                <span className={labelCls}>Registered mobile number</span>
-                <input type="tel" required value={mobile} onChange={e => setMobile(e.target.value)} className={inputCls} autoComplete="tel" inputMode="tel" placeholder="0771234567" />
-              </label>
+              <h2 className="mb-4 text-lg font-bold text-brand-900">Sign in with OTP</h2>
               <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Get the 6-digit code by</p>
               <div className="mb-4 grid grid-cols-2 gap-2">
                 <label className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 text-sm font-semibold ${channel === "sms" ? "border-brand-600 bg-brand-50 text-brand-800" : "border-slate-300 text-slate-600"}`}>
@@ -135,19 +132,30 @@ export default function LoginPage() {
                   <MailIcon className="h-4 w-4 text-brand-600" /> Email
                 </label>
               </div>
+              {channel === "sms" ? (
+                <label className="mb-3 block">
+                  <span className={labelCls}>Registered mobile number</span>
+                  <input type="tel" required value={mobile} onChange={e => setMobile(e.target.value)} className={inputCls} autoComplete="tel" inputMode="tel" placeholder="0771234567" />
+                </label>
+              ) : (
+                <label className="mb-3 block">
+                  <span className={labelCls}>Registered email address</span>
+                  <input type="email" required value={otpEmail} onChange={e => setOtpEmail(e.target.value)} className={inputCls} autoComplete="email" inputMode="email" placeholder="you@firstclassemployment.com" />
+                </label>
+              )}
               <p className="mb-3 text-xs text-slate-400">
                 {channel === "sms"
                   ? "We’ll SMS a 6-digit code to your registered number from “FIRST CLASS” (Dialog eSMS)."
-                  : "We’ll email a 6-digit code to the email address registered on your staff account."}
+                  : "We’ll email a 6-digit code from our admin mailbox to this registered email address."}
               </p>
-              <button disabled={busy || !mobile.trim()} className={submitCls}>
+              <button disabled={busy || (channel === "sms" ? !mobile.trim() : !otpEmail.trim())} className={submitCls}>
                 {busy ? "Sending code…" : "Get 6-digit code"}
               </button>
             </form>
           ) : (
             <form onSubmit={verifyOtp}>
               <h2 className="mb-2 text-lg font-bold text-brand-900">Enter your code</h2>
-              <p className="mb-4 text-sm text-slate-500">Code sent via {channel === "sms" ? "SMS" : "email"} to {channel === "sms" ? mobile : "your registered email"}. It expires in 10 minutes.</p>
+              <p className="mb-4 text-sm text-slate-500">Code sent via {channel === "sms" ? "SMS" : "email"} to {channel === "sms" ? mobile : otpEmail}. It expires in 10 minutes.</p>
               <label className="mb-4 block">
                 <span className={labelCls}>6-digit code</span>
                 <input type="text" inputMode="numeric" autoComplete="one-time-code" required maxLength={6} value={otp} onChange={e => setOtp(e.target.value.replace(/[^\d]/g, ""))}
