@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { apiGet, apiPost, apiPut, apiDelete, fmtDate, parseList, prettyStatus } from "@/lib/client";
-import { PageHeader, Card, Field, TextArea, TextInput, SelectInput, FormError, Loading, Alert, Badge, ScoreBadge, btnPrimary, btnSecondary, btnDanger, CopyButton } from "@/components/ui";
+import { apiGet, apiPost, apiPut, apiDelete, fmtDate, parseList, prettyStatus, attendanceInfo } from "@/lib/client";
+import { PageHeader, Card, Field, TextArea, TextInput, SelectInput, FormError, Loading, Alert, Badge, ScoreBadge, AttendanceBadge, btnPrimary, btnSecondary, btnDanger, CopyButton } from "@/components/ui";
 import ReportView from "@/components/ReportView";
 import InviteDialog from "@/components/InviteDialog";
 
@@ -130,7 +130,7 @@ export default function InterviewDetailPage() {
       <Link href="/interviews" className="text-sm font-semibold text-brand-600 hover:underline">← Interviews</Link>
       <PageHeader title={it.reference} subtitle={`${it.applicant?.fullName} · ${it.occupationName || it.job?.title || ""} · ${it.country?.name || ""} · ${it.employer?.companyName || ""}`}
         actions={<>
-          <span className="flex items-center gap-2"><Badge value={it.status} /><ScoreBadge score={it.overallScore} /></span>
+          <span className="flex items-center gap-2"><AttendanceBadge info={attendanceInfo(it)} long /><Badge value={it.status} /><ScoreBadge score={it.overallScore} /></span>
           <button className={btnPrimary} onClick={() => setInviteOpen(true)}>✉️ Invite applicant</button>
           <button className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-500" onClick={() => { setTab("report"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>👁️ View report</button>
           <a className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-500" href={`/api/interviews/${it.id}/report-pdf`} download={`FCAI-${it.reference}-report.pdf`}>⬇ Download PDF</a>
@@ -165,6 +165,7 @@ export default function InterviewDetailPage() {
               <div><dt className="text-xs font-semibold uppercase text-slate-400">Employer</dt><dd>{it.employer?.companyName || "—"}</dd></div>
               <div><dt className="text-xs font-semibold uppercase text-slate-400">Country / Visa</dt><dd>{it.country?.name || "—"} · {it.visaCategory?.name || "—"}</dd></div>
               <div><dt className="text-xs font-semibold uppercase text-slate-400">Type / Mode / Language</dt><dd>{prettyStatus(it.type)} · {it.mode} · {it.language}</dd></div>
+              <div><dt className="text-xs font-semibold uppercase text-slate-400">Attendance</dt><dd><AttendanceBadge info={attendanceInfo(it)} long />{attendanceInfo(it).kind === "notattended" && <span className="block text-xs text-slate-400">Notify the applicant (email / WhatsApp / SMS) from the Invite button above.</span>}{attendanceInfo(it).kind === "cancelled" && <span className="block text-xs text-slate-400">Cancelled after starting — {it.responses?.length || 0} answer(s) recorded. You can resume via a regenerated link.</span>}</dd></div>
               <div><dt className="text-xs font-semibold uppercase text-slate-400">Scheduled</dt><dd>{fmtDate(it.scheduledAt)}</dd></div>
               <div><dt className="text-xs font-semibold uppercase text-slate-400">Started / Completed / Duration</dt><dd>{fmtDate(it.startedAt)} → {fmtDate(it.completedAt)}{it.durationSec ? ` · ${Math.round(it.durationSec / 60)} min` : ""}</dd></div>
               <div><dt className="text-xs font-semibold uppercase text-slate-400">Assigned staff</dt><dd>{it.assignedStaff?.fullName || "—"}</dd></div>

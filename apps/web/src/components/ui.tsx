@@ -1,12 +1,22 @@
 "use client";
 import React, { useState } from "react";
-import { prettyStatus, STATUS_STYLES } from "@/lib/client";
+import { prettyStatus, STATUS_STYLES, attendanceInfo, type AttendanceInfo } from "@/lib/client";
 
 export function Badge({ value }: { value?: string | null }) {
   if (!value) return <span className="text-slate-400">—</span>;
   const cls = STATUS_STYLES[value] || "bg-slate-100 text-slate-700";
   return <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${cls}`}>{prettyStatus(value)}</span>;
 }
+/** Traffic-light attendance label: 🟢 attended · 🔵 in progress · 🟡 awaiting · 🟠 not attended/skipped · 🔴 cancelled mid-way. */
+export function AttendanceBadge({ info, long = false }: { info: AttendanceInfo; long?: boolean }) {
+  return (
+    <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${info.classes}`} title={info.longLabel}>
+      <span className={`h-2 w-2 shrink-0 rounded-full ${info.dot}`} aria-hidden="true" />
+      {long ? info.longLabel : info.label}
+    </span>
+  );
+}
+
 export function ScoreBadge({ score }: { score?: number | null }) {
   if (score === null || score === undefined) return <span className="text-slate-400">—</span>;
   const cls = score >= 70 ? "bg-emerald-100 text-emerald-800" : score >= 50 ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-700";
