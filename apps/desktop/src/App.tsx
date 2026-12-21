@@ -204,7 +204,27 @@ export default function App() {
           <p style={{ margin: "6px 0 0", color: "#bfcdea", fontSize: 14 }}>Desktop Settings &amp; Customiser · First Class Employment (Private) Limited</p>
         </div>
 
-        <section style={card}>
+        <section style={{ ...card, border: `2px solid ${accent}` }}>
+          <h2 style={{ marginTop: 0, color: "#1e3a8a" }}>⬇ Software update — one click</h2>
+          <p style={{ color: "#475569", fontSize: 14, marginTop: 0 }}>
+            Current version: <strong>{appVersion || "—"}</strong>. No manual uploads: press <strong>Update now</strong> —
+            the app checks the FCAI server, downloads the latest version, installs it and restarts by itself.
+          </p>
+          {updMsg && <div style={{ background: updState === "error" ? "#fef2f2" : "#ecfdf5", border: `1px solid ${updState === "error" ? "#fecaca" : "#a7f3d0"}`, color: updState === "error" ? "#991b1b" : "#065f46", borderRadius: 8, padding: "10px 12px", fontSize: 14, marginTop: 12 }}>{updMsg}</div>}
+          {updState === "downloading" && (
+            <div style={{ height: 12, borderRadius: 999, background: "#e2e8f0", overflow: "hidden", marginTop: 12 }}>
+              <div style={{ height: "100%", width: `${updProgress}%`, background: accent, transition: "width .2s" }} />
+            </div>
+          )}
+          <button type="button" disabled={!bridge || updState === "checking" || updState === "downloading"}
+            onClick={async () => { await checkForUpdates(); }}
+            style={{ marginTop: 14, width: "100%", padding: "14px 18px", borderRadius: 10, border: "none", background: accent, color: onAccent, fontWeight: 900, fontSize: 16, cursor: "pointer" }}>
+            {updState === "checking" ? "Checking for updates…" : updState === "downloading" ? `Downloading & installing… ${updProgress}%` : updState === "available" ? `⬇ Install update v${updVersion || ""} now (single click)` : updState === "downloaded" ? "Restart & finish update" : "⬇ Check & update now (single click)"}
+          </button>
+          <p style={{ fontSize: 12, color: "#94a3b8", marginTop: 8 }}>If an update is found it downloads immediately after checking — you don’t need any other step. Your settings and logo stay on this PC.</p>
+        </section>
+
+        <section style={{ ...card, marginTop: 16 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
             <h2 style={{ margin: 0, color: "#1e3a8a" }}>⚙️ Connection settings</h2>
             <button type="button" onClick={refresh} disabled={!bridge} title="Save current customisations, then reload this screen" style={{ ...btnSecondary, padding: "7px 12px", fontSize: 13 }}>↻ Refresh</button>
