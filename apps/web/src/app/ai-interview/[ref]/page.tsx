@@ -93,7 +93,6 @@ function ApplicantInterviewPage() {
   const [autoPauseSec, setAutoPauseSec] = useState(10);
   const [autoWaitSec, setAutoWaitSec] = useState<number | null>(null);
   const [ttsEnabled, setTtsEnabled] = useState(true);
-  const [showTtsControls, setShowTtsControls] = useState(true);
   const autoRef = useRef(true);
   const ttsRef = useRef(true);
   const busyRef = useRef(false);
@@ -533,21 +532,18 @@ function ApplicantInterviewPage() {
       // Behaviour prefs: dashboard defaults from server, overridden by this device's saved choices.
       {
         let prefs: any = { autoSubmitVoice: true, autoSubmitPauseSec: 10, voiceOnly: true, ttsEnabled: true, showTtsControls: true, ...(d.interviewSettings || {}) };
-        // This device's saved choices apply — EXCEPT the voice on/off choice
-        // when staff have hidden the voice controls: then the server setting
-        // wins, so a stale "voice off" saved on this device can never mute
-        // Sarah forever with no way for the applicant to turn her back on.
+        // This device's saved choices apply for behaviour prefs, but Sarah's
+        // voice itself is controlled only by the server setting (there are no
+        // applicant voice/TTS controls anymore), so a stale "voice off" saved
+        // on this device can never mute her.
         const serverTtsOn = prefs.ttsEnabled !== false;
-        const serverShowControls = prefs.showTtsControls !== false;
         try { const raw = localStorage.getItem("fcaiInterviewPrefs"); if (raw) prefs = { ...prefs, ...JSON.parse(raw) }; } catch { /* defaults */ }
-        prefs.showTtsControls = serverShowControls;
-        if (!serverShowControls) prefs.ttsEnabled = serverTtsOn;
+        prefs.ttsEnabled = serverTtsOn;
         setAutoSubmit(prefs.autoSubmitVoice !== false); autoRef.current = prefs.autoSubmitVoice !== false;
         const vo = prefs.voiceOnly !== false; setVoiceOnly(vo); voiceOnlyRef.current = vo;
         const pauseSec = Math.min(30, Math.max(3, Number(prefs.autoSubmitPauseSec) || 10));
         setAutoPauseSec(pauseSec); autoPauseMsRef.current = pauseSec * 1000;
         setTtsEnabled(prefs.ttsEnabled !== false); ttsRef.current = prefs.ttsEnabled !== false;
-        setShowTtsControls(prefs.showTtsControls !== false);
       }
       setInfo((prev: any) => ({ ...prev, ...d }));
       setMode(d.mode || mode);
@@ -628,19 +624,6 @@ function ApplicantInterviewPage() {
     setBusy(false); busyRef.current = false;
   }
   useEffect(() => { submitAnswerRef.current = submitAnswer; });
-
-  async function repeatQuestion() {
-    setErr("");
-    // Speak the already-on-screen question IMMEDIATELY (still inside the tap gesture,
-    // so mobile browsers allow it), then refresh from the server and speak that too.
-    const local = sarahText || currentQ?.text || "";
-    if (local) speak(local, { force: true });
-    try {
-      const d = await api(`/api/applicant/${ref}/repeat`);
-      setSarahText(d.text);
-      speak(d.text, { force: true });
-    } catch (e: any) { if (!local) setErr(e.message); }
-  }
 
   async function uploadRecording(): Promise<void> {
     recordingWantedRef.current = false;
@@ -777,12 +760,14 @@ function ApplicantInterviewPage() {
     return /FBAN|FBAV|Instagram|Twitter|Line\/|WhatsApp|MicroMessenger|DuckDuckGo|UCBrowser|; wv\)|WebView/i.test(ua)
       || (/iPhone|iPad|iPod/i.test(ua) && !/Safari\//i.test(ua));
   }, []);
-  // Typing is ALWAYS available alongside voice: applicants may speak, type, or
-  // mix both on any device/browser (voice recognition can be unavailable,
-  // noisy, or simply not preferred). Voice-only mode still auto-opens the mic
-  // after Sarah speaks, but it no longer hides the typed answer box.
+  // Automatic voice loop only: Sarah speaks, the mic opens automatically, the
+  // recognized answer auto-sends after the pause, then Sarah asks the next
+  // question. No typed box and no voice/TTS controls are shown. The text box
+  // appears ONLY as an automatic fallback when this browser/device has no
+  // usable speech recognition at all (e.g. iPhone Safari), so no applicant is
+  // ever stranded without a way to answer.
   const sttUsable = sttSupported && !sttFailed;
-  const showTextBox = true;
+  const showTextBox = !sttUsable;
 
   return (
     <main className="min-h-[100dvh] bg-gradient-to-b from-brand-900 via-brand-800 to-slate-900 px-3 py-4 sm:px-4 sm:py-6">
@@ -863,13 +848,8 @@ function ApplicantInterviewPage() {
               <li>Find a quiet place, look at the camera, and keep your passport nearby.</li>
               {mode === "PRACTICE" && <li className="font-semibold text-brand-700">This is a <strong>practice</strong> interview: you will receive feedback after each answer.</li>}
             </ul>
-            {info.type !== "LIVE" && (
-              <>
-                <button type="button" onClick={() => { unlockSpeech(); speak(`Hello ${info.applicantName}, I am Sarah, your AI interviewer. Please allow the camera and microphone, then tap begin when you are ready.`, { force: true }); }} className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-brand-600 bg-brand-50 px-4 py-2.5 text-base font-bold text-brand-700 hover:bg-brand-100 sm:text-sm">
-                  🔊 Test Sarah’s voice
-                </button>
-                {voiceBlocked && <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Sarah’s voice couldn’t start on this device — turn your sound up (check the silent switch on iPhone), allow sound/media in your browser, and try again in Chrome/Safari.</p>}
-              </>
+            {voiceBlocked && info.type !== "LIVE" && (
+              <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Sarah’s voice couldn’t start on this device — turn your sound up (check the silent switch on iPhone), allow sound/media in your browser, and try again in Chrome/Safari. You can still read the question on screen.</p>
             )}
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <div>
@@ -1029,7 +1009,7 @@ function ApplicantInterviewPage() {
                 </label>
               ) : (
                 <div className="mt-4 rounded-lg bg-slate-50 px-3 py-2.5 text-sm text-slate-600">
-                  🎙️ <strong>Voice only:</strong> just speak your answer — the microphone opens automatically after Sarah finishes, and your answer sends after your pause. {draft.trim() ? <span className="mt-1 block rounded bg-white px-2 py-1 text-slate-700">“{draft}”</span> : null}
+                  🎙️ <strong>Speak your answer:</strong> the microphone opens automatically after Sarah finishes, and your answer sends automatically after your pause. {draft.trim() ? <span className="mt-1 block rounded bg-white px-2 py-1 text-slate-700">“{draft}”</span> : null}
                 </div>
               )}
 
@@ -1044,23 +1024,8 @@ function ApplicantInterviewPage() {
                 <button onClick={() => submitAnswer()} disabled={busy || !draft.trim()} className="inline-flex min-h-[48px] flex-1 items-center justify-center rounded-lg bg-emerald-600 px-5 py-2.5 text-base font-bold text-white hover:bg-emerald-500 disabled:opacity-40 sm:flex-none sm:text-sm">
                   {busy ? "Sarah is evaluating…" : "Submit answer →"}
                 </button>
-                <button onClick={repeatQuestion} disabled={busy} className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">🔊 Hear Sarah again</button>
-                {showTtsControls && speaking && <button onClick={stopSpeaking} className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">Stop Sarah</button>}
-                {showTtsControls && (
-                  <button onClick={() => { const v = !ttsEnabled; setTtsEnabled(v); ttsRef.current = v; if (!v) stopSpeaking(); savePrefs({ ttsEnabled: v }); }} className="inline-flex min-h-[44px] items-center rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-                    {ttsEnabled ? "🔊 Voice on" : "🔇 Voice off"}
-                  </button>
-                )}
               </div>
-              <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                {showTtsControls && (
-                  <label className="flex cursor-pointer items-center gap-2 font-medium">
-                    <input type="checkbox" checked={ttsEnabled} onChange={e => { const v = e.target.checked; setTtsEnabled(v); ttsRef.current = v; if (!v) stopSpeaking(); savePrefs({ ttsEnabled: v }); }} className="h-4 w-4" />
-                    Sarah speaks (text-to-speech)
-                  </label>
-                )}
-              </div>
-              <p className="mt-2 text-xs text-slate-400">{recording ? "● Recording in progress (consented)" : consent ? "Recording will start shortly" : "No recording (consent not given) — answers are still submitted."} · Voice in Chrome/Edge works best{showTextBox ? "; typing always works" : ""}. {autoSubmit ? `Take your time: Sarah waits for a full ${autoPauseSec}-second pause (even between words) before sending — just finish speaking and pause, and your answer sends automatically. Tap Submit any time to send sooner.` : "Tap Submit when you have finished speaking."} {voiceBlocked && <span className="font-semibold text-amber-600">Sarah’s voice couldn’t start on this device — turn your sound up and tap “Hear Sarah again” (Chrome/Edge recommended). You can still read the question above.</span>}</p>
+              <p className="mt-2 text-xs text-slate-400">{recording ? "● Recording in progress (consented)" : consent ? "Recording will start shortly" : "No recording (consent not given) — answers are still submitted."} · Voice in Chrome/Edge works best{showTextBox ? "; typing always works" : ""}. {autoSubmit ? `Take your time: Sarah waits for a full ${autoPauseSec}-second pause (even between words) before sending — just finish speaking and pause, and your answer sends automatically. Tap Submit any time to send sooner.` : "Tap Submit when you have finished speaking."} {voiceBlocked && <span className="font-semibold text-amber-600">Sarah’s voice couldn’t start on this device — turn your sound up (Chrome/Edge recommended). You can still read the question above.</span>}</p>
 
               {transcript.length > 0 && (
                 <details className="mt-4 rounded-xl border border-slate-200 p-4 text-sm">
