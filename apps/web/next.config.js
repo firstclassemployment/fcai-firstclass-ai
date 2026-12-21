@@ -7,8 +7,12 @@ module.exports = {
   experimental: {
     serverComponentsExternalPackages: ["pdfkit", "fontkit", "linebreak", "tesseract.js", "pdfjs-dist", "@napi-rs/canvas"],
     outputFileTracingIncludes: {
-      "/api/applicants/intake": ["./tessdata/**/*"],
-      "/api/applicants/[id]/extract": ["./tessdata/**/*"],
+      // pdfjs needs its worker/build assets at runtime (fake-worker file is
+      // resolved relative to the package and is NOT traced by default on
+      // some hosts — extraction then fails with "Cannot find module
+      // pdf.worker..."). Canvas native binaries are included for the same reason.
+      "/api/applicants/intake": ["./tessdata/**/*", "./node_modules/pdfjs-dist/**/*", "./node_modules/@napi-rs/**/*"],
+      "/api/applicants/[id]/extract": ["./tessdata/**/*", "./node_modules/pdfjs-dist/**/*", "./node_modules/@napi-rs/**/*"],
     },
   },
 };
