@@ -108,8 +108,8 @@ export default function DashboardShell({ children }: { children: React.ReactNode
           <>
             <BrandLogo size={44} />
             <div className="min-w-0">
-              <p className="truncate text-base font-bold leading-tight text-brand-900">FCAI</p>
-              <p className="truncate text-[11px] leading-tight text-slate-600">First Class Employment (Pvt) Ltd</p>
+              <p className="truncate text-base font-bold leading-tight text-white">FCAI</p>
+              <p className="truncate text-[11px] leading-tight text-white/70">First Class Employment (Pvt) Ltd</p>
             </div>
           </>
         )}
@@ -119,20 +119,20 @@ export default function DashboardShell({ children }: { children: React.ReactNode
           const active = pathname === n.href || pathname.startsWith(n.href + "/");
           return (
             <Link key={n.href} href={n.href} onClick={onNavigate} title={isCollapsed ? n.label : undefined}
-              className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-medium transition ${isCollapsed ? "justify-center" : ""} ${active ? "bg-white/90 text-brand-900 shadow-lg shadow-black/15 ring-1 ring-white/70 backdrop-blur-md" : "text-slate-800 hover:bg-white/35 hover:text-brand-900 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.55)]"}`}>
+              className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-medium transition ${isCollapsed ? "justify-center" : ""} ${active ? "bg-white/90 text-brand-900 shadow-lg shadow-black/25 ring-1 ring-white/70 backdrop-blur-md" : "text-white hover:bg-white/20 hover:text-white hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]"}`}>
               <NavIcon path={n.svg} className="h-5 w-5 shrink-0" />
               {!isCollapsed && <span className="truncate">{n.label}</span>}
             </Link>
           );
         })}
       </nav>
-      <div className={`shrink-0 border-t border-white/40 px-4 py-3 ${isCollapsed ? "flex justify-center px-2" : ""}`} title={isCollapsed && user ? `${user.fullName} · ${user.roleName || ""}` : undefined}>
+      <div className={`shrink-0 border-t border-white/25 px-4 py-3 ${isCollapsed ? "flex justify-center px-2" : ""}`} title={isCollapsed && user ? `${user.fullName} · ${user.roleName || ""}` : undefined}>
         {isCollapsed ? (
-          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/60 text-sm font-bold text-brand-900 ring-1 ring-white/70" aria-label={user?.fullName || "User"}>{initials}</span>
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/20 text-sm font-bold text-white ring-1 ring-white/40" aria-label={user?.fullName || "User"}>{initials}</span>
         ) : (
           <>
-            <p className="truncate text-sm font-semibold text-brand-900">{user?.fullName || "…"}</p>
-            <p className="truncate text-xs text-slate-600">{user?.roleName || ""}</p>
+            <p className="truncate text-sm font-semibold text-white">{user?.fullName || "…"}</p>
+            <p className="truncate text-xs text-white/70">{user?.roleName || ""}</p>
           </>
         )}
       </div>
