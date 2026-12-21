@@ -777,11 +777,12 @@ function ApplicantInterviewPage() {
     return /FBAN|FBAV|Instagram|Twitter|Line\/|WhatsApp|MicroMessenger|DuckDuckGo|UCBrowser|; wv\)|WebView/i.test(ua)
       || (/iPhone|iPad|iPod/i.test(ua) && !/Safari\//i.test(ua));
   }, []);
-  // Voice-only mode hides the typed answer box — except on browsers that cannot hear
-  // speech at all (e.g. iPhone Safari), or if recognition fails on this device/network,
-  // where typing must remain available.
+  // Typing is ALWAYS available alongside voice: applicants may speak, type, or
+  // mix both on any device/browser (voice recognition can be unavailable,
+  // noisy, or simply not preferred). Voice-only mode still auto-opens the mic
+  // after Sarah speaks, but it no longer hides the typed answer box.
   const sttUsable = sttSupported && !sttFailed;
-  const showTextBox = !voiceOnly || !sttUsable;
+  const showTextBox = true;
 
   return (
     <main className="min-h-[100dvh] bg-gradient-to-b from-brand-900 via-brand-800 to-slate-900 px-3 py-4 sm:px-4 sm:py-6">
@@ -1023,7 +1024,7 @@ function ApplicantInterviewPage() {
               {showTextBox ? (
                 <label className="mt-4 block">
                   <span className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">Your answer {sttUsable ? "(speak or type)" : "(type your answer — voice recognition isn't available here; Sarah's voice still speaks the questions)"}</span>
-                  <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={5} placeholder={sttUsable ? "Type your answer here, or press the microphone button and speak…" : "Type your answer here…"}
+                  <textarea value={draft} onFocus={() => { if (listening) stopListening(); }} onChange={e => { setDraft(e.target.value); draftRef.current = e.target.value; if (listening) stopListening(); }} rows={5} placeholder={sttUsable ? "Type your answer here, or press the microphone button and speak…" : "Type your answer here…"}
                     className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-base outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100 sm:text-sm" />
                 </label>
               ) : (
