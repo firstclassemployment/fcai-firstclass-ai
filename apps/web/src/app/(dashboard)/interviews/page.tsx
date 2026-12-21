@@ -105,7 +105,7 @@ function InterviewsPage() {
                   <td className="px-4 py-3"><AttendanceBadge info={attendanceInfo(i)} /></td>
                   <td className="px-4 py-3"><Badge value={i.status} /></td>
                   <td className="px-4 py-3"><ScoreBadge score={i.overallScore} /></td>
-                  <td className="px-4 py-3"><span className="flex gap-1.5">{i.type === "LIVE" && <Link href={`/interviews/${i.id}/live`} target="_blank" className={btnSecondary + " px-2.5 py-1 text-xs"}>🎥 Live</Link>}<button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => setInviteFor(i)}>✉️ Invite</button><button className={btnDanger + " px-2.5 py-1 text-xs"} onClick={() => deleteInterview(i)}>🗑️ Delete</button></span></td>
+                  <td className="px-4 py-3"><span className="flex gap-1.5">{i.type === "LIVE" && <Link href={`/interviews/${i.id}/live`} target="_blank" className={btnSecondary + " px-2.5 py-1 text-xs"}>🎥 Live</Link>}{(i.startedAt || i.status === "STARTED" || i.status === "IN_PROGRESS") && !["COMPLETED", "REVIEWED", "CANCELLED", "EXPIRED"].includes(i.status) && <Link href={`/interviews/${i.id}/watch`} className={"inline-flex items-center rounded-lg bg-red-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-red-500"} title="Staff-only silent watch: applicant cannot see you">👁️ Watch live</Link>}<button className={btnSecondary + " px-2.5 py-1 text-xs"} onClick={() => setInviteFor(i)}>✉️ Invite</button><button className={btnDanger + " px-2.5 py-1 text-xs"} onClick={() => deleteInterview(i)}>🗑️ Delete</button></span></td>
                 </tr>
               ))}
             </tbody>

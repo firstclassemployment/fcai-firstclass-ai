@@ -625,6 +625,32 @@ function ApplicantInterviewPage() {
   }
   useEffect(() => { submitAnswerRef.current = submitAnswer; });
 
+  // Staff live-watch support (invisible to the applicant): upload recording
+  // chunks every 12s while recording so staff can watch the feed in progress,
+  // and heartbeat presence (Sarah speaking/listening + live recognized text)
+  // every 3s. Nothing is shown to the applicant; staff never join the call.
+  useEffect(() => {
+    if (phase !== "interview" || !recording) return;
+    const t = window.setInterval(() => { void flushRecordingChunk(); }, 12000);
+    return () => window.clearInterval(t);
+  }, [phase, recording]);
+  useEffect(() => {
+    if (phase !== "interview" || !token) return;
+    let alive = true;
+    const send = () => {
+      if (!alive) return;
+      void api(`/api/applicant/${ref}/presence`, {
+        speaking, listening,
+        draft: draftRef.current.slice(0, 2000),
+        order: currentQRef.current?.order ?? null,
+        answered,
+      }).catch(() => null);
+    };
+    send();
+    const t = window.setInterval(send, 3000);
+    return () => { alive = false; window.clearInterval(t); };
+  }, [phase, speaking, listening, answered, token, ref, api]);
+
   async function uploadRecording(): Promise<void> {
     recordingWantedRef.current = false;
     try {

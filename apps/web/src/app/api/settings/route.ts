@@ -11,7 +11,7 @@ export async function GET() {
     let storedDialog: any = null;
     for (const r of rows) {
       // Server-side secrets / runtime state must never be returned to the browser.
-      if (r.key === "dialogEsmsCreds" || r.key === "wordpressApiKey" || r.key.startsWith("otp:") || r.key.startsWith("livecall:")) {
+      if (r.key === "dialogEsmsCreds" || r.key === "wordpressApiKey" || r.key.startsWith("otp:") || r.key.startsWith("livecall:") || r.key.startsWith("watch:")) {
         if (r.key === "dialogEsmsCreds") { try { storedDialog = JSON.parse(r.value); } catch { /* ignore */ } }
         continue;
       }

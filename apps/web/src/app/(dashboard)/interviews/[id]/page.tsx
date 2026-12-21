@@ -121,6 +121,7 @@ export default function InterviewDetailPage() {
   const recordings = [...(it.recordings || [])].sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
   const recIdx = Math.min(activeRecIdx, Math.max(0, recordings.length - 1));
   const activeRec = recordings[recIdx] || null;
+  const watchLiveInProgress = !!it.startedAt && !["COMPLETED", "REVIEWED", "CANCELLED", "EXPIRED"].includes(it.status);
 
   return (
     <div>
@@ -129,6 +130,7 @@ export default function InterviewDetailPage() {
         actions={<>
           <span className="flex items-center gap-2"><AttendanceBadge info={attendanceInfo(it)} long /><Badge value={it.status} /><ScoreBadge score={it.overallScore} /></span>
           <button className={btnPrimary} onClick={() => setInviteOpen(true)}>✉️ Invite applicant</button>
+          {watchLiveInProgress && <Link href={`/interviews/${it.id}/watch`} className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-red-500">👁️ Watch live</Link>}
           <button className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-500" onClick={() => { setTab("report"); window.scrollTo({ top: 0, behavior: "smooth" }); }}>👁️ View report</button>
           <a className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-emerald-500" href={`/api/interviews/${it.id}/report-pdf`} download={`FCAI-${it.reference}-report.pdf`}>⬇ Download PDF</a>
           {it.type === "LIVE" && <Link href={`/interviews/${it.id}/live`} target="_blank" className={btnPrimary}>🎥 Join live interview (staff window)</Link>}
