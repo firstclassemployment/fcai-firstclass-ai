@@ -19,16 +19,18 @@ button, input, select, textarea { font-family: inherit; }
 :root { color-scheme: light; }
 body { @apply bg-slate-50 text-slate-800 antialiased; font-family: "Maersk Text", "Maersk Text Regular", Inter, ui-sans-system, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
 input, select, textarea { @apply text-sm; }
-/* Liquid-glass dashboard canvas (behind the frosted sidebar/top bar/cards).
-   Fixed layered gradients give the blur surfaces something to refract. */
+/* Luxurious navy canvas behind the white liquid-glass dashboard surfaces.
+   Layered glows give the frosted glass a rich, refractive depth. */
 .fcai-canvas {
   background:
-    radial-gradient(1150px 540px at 8% -10%, rgba(201, 162, 39, 0.32), transparent 62%),
-    radial-gradient(950px 620px at 98% -4%, rgba(29, 78, 216, 0.24), transparent 58%),
-    radial-gradient(900px 700px at 82% 108%, rgba(16, 185, 129, 0.15), transparent 60%),
-    radial-gradient(800px 600px at 4% 105%, rgba(139, 92, 246, 0.13), transparent 60%),
-    linear-gradient(160deg, #dbe7f5 0%, #e8eef7 45%, #eef1f6 100%);
+    radial-gradient(1150px 540px at 10% -12%, rgba(201, 162, 39, 0.34), transparent 62%),
+    radial-gradient(980px 640px at 98% -5%, rgba(59, 130, 246, 0.30), transparent 58%),
+    radial-gradient(920px 720px at 84% 110%, rgba(16, 185, 129, 0.16), transparent 60%),
+    radial-gradient(820px 620px at 2% 106%, rgba(139, 92, 246, 0.17), transparent 60%),
+    linear-gradient(155deg, #050f27 0%, #0a1c3d 38%, #12315f 72%, #06122b 100%);
   background-attachment: fixed;
+  color: #e2e8f0;
+  min-height: 100vh;
 }
 /* Shared liquid-glass surfaces (sidebar, top bar, cards, modals, chips). */
 .fcai-glass {
@@ -39,14 +41,23 @@ input, select, textarea { @apply text-sm; }
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.65), inset 0 -1px 0 rgba(255,255,255,0.18), 0 18px 45px rgba(15, 32, 72, 0.14);
 }
 .fcai-glass-dark {
-  background: linear-gradient(165deg, rgba(30,58,138,0.62), rgba(15,32,72,0.72) 55%, rgba(23,46,102,0.66));
-  -webkit-backdrop-filter: blur(24px) saturate(165%);
-  backdrop-filter: blur(24px) saturate(165%);
-  border-right: 1px solid rgba(255,255,255,0.22);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.18), inset -1px 0 0 rgba(255,255,255,0.06), 0 24px 60px rgba(15, 32, 72, 0.38);
+  /* White liquid glass over the navy canvas (V2 sidebar). */
+  background: linear-gradient(160deg, rgba(255,255,255,0.34), rgba(255,255,255,0.16) 48%, rgba(255,255,255,0.26));
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  backdrop-filter: blur(26px) saturate(180%);
+  border: 1px solid rgba(255,255,255,0.55);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.75), inset 0 -1px 0 rgba(255,255,255,0.22), 0 30px 70px rgba(0, 0, 0, 0.45);
 }
 .fcai-glass-stat { transition: transform .16s ease, box-shadow .16s ease; }
 .fcai-glass-stat:hover { transform: translateY(-2px); box-shadow: inset 0 1px 0 rgba(255,255,255,0.7), 0 24px 55px rgba(15, 32, 72, 0.18); }
+/* V2: content surfaces stay luminous white glass over the navy canvas.
+   Dashboard pages were authored for light surfaces, so their headings/labels
+   are pinned dark inside the glass sheet (outside the sheet they stay light). */
+.fcai-canvas .fcai-glass { color: #1e293b; }
+.fcai-canvas .text-brand-900 { color: #0f2048; }
+.fcai-canvas .fcai-sheet :is(h1, h2, h3, h4, .text-slate-500, .text-slate-600, .text-slate-700, .text-slate-400) { color: #0f2048 !important; }
+.fcai-canvas .fcai-sheet :is(p, span, li, td, th, label, div) { color: #334155; }
+.fcai-canvas .fcai-sheet .text-brand-700 { color: #1d4ed8 !important; }
 @media print { .fcai-canvas { background: white !important; } .fcai-glass, .fcai-glass-dark { box-shadow: none !important; } }
 @media print {
   .no-print { display: none !important; }

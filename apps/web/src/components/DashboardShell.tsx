@@ -108,8 +108,8 @@ export default function DashboardShell({ children }: { children: React.ReactNode
           <>
             <BrandLogo size={44} />
             <div className="min-w-0">
-              <p className="truncate text-base font-bold leading-tight text-white">FCAI</p>
-              <p className="truncate text-[11px] leading-tight text-brand-100/70">First Class Employment (Pvt) Ltd</p>
+              <p className="truncate text-base font-bold leading-tight text-brand-900">FCAI</p>
+              <p className="truncate text-[11px] leading-tight text-slate-600">First Class Employment (Pvt) Ltd</p>
             </div>
           </>
         )}
@@ -119,20 +119,20 @@ export default function DashboardShell({ children }: { children: React.ReactNode
           const active = pathname === n.href || pathname.startsWith(n.href + "/");
           return (
             <Link key={n.href} href={n.href} onClick={onNavigate} title={isCollapsed ? n.label : undefined}
-              className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-medium transition ${isCollapsed ? "justify-center" : ""} ${active ? "bg-white/85 text-brand-900 shadow-lg shadow-black/15 ring-1 ring-white/60 backdrop-blur-md" : "text-brand-50 hover:bg-white/15 hover:text-white hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]"}`}>
+              className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-medium transition ${isCollapsed ? "justify-center" : ""} ${active ? "bg-white/90 text-brand-900 shadow-lg shadow-black/15 ring-1 ring-white/70 backdrop-blur-md" : "text-slate-800 hover:bg-white/35 hover:text-brand-900 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.55)]"}`}>
               <NavIcon path={n.svg} className="h-5 w-5 shrink-0" />
               {!isCollapsed && <span className="truncate">{n.label}</span>}
             </Link>
           );
         })}
       </nav>
-      <div className={`shrink-0 border-t border-white/15 px-4 py-3 ${isCollapsed ? "flex justify-center px-2" : ""}`} title={isCollapsed && user ? `${user.fullName} · ${user.roleName || ""}` : undefined}>
+      <div className={`shrink-0 border-t border-white/40 px-4 py-3 ${isCollapsed ? "flex justify-center px-2" : ""}`} title={isCollapsed && user ? `${user.fullName} · ${user.roleName || ""}` : undefined}>
         {isCollapsed ? (
-          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/15 text-sm font-bold text-white ring-1 ring-white/25" aria-label={user?.fullName || "User"}>{initials}</span>
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-white/60 text-sm font-bold text-brand-900 ring-1 ring-white/70" aria-label={user?.fullName || "User"}>{initials}</span>
         ) : (
           <>
-            <p className="truncate text-sm font-semibold text-white">{user?.fullName || "…"}</p>
-            <p className="truncate text-xs text-brand-100/70">{user?.roleName || ""}</p>
+            <p className="truncate text-sm font-semibold text-brand-900">{user?.fullName || "…"}</p>
+            <p className="truncate text-xs text-slate-600">{user?.roleName || ""}</p>
           </>
         )}
       </div>
@@ -142,26 +142,26 @@ export default function DashboardShell({ children }: { children: React.ReactNode
   const glass = "fcai-glass-dark";
 
   return (
-    <div className="fcai-canvas min-h-screen">
-      {/* Desktop glass sidebar */}
-      <aside className={`fixed inset-y-0 left-0 z-40 hidden flex-col lg:flex ${glass} ${collapsed ? "w-[76px]" : "w-64"} transition-[width] duration-300`}>
+    <div className="fcai-canvas min-h-screen text-slate-100">
+      {/* Desktop floating white liquid-glass sidebar */}
+      <aside className={`fixed bottom-4 left-4 top-4 z-40 hidden flex-col rounded-[28px] lg:flex ${glass} ${collapsed ? "w-[76px]" : "w-64"} transition-[width] duration-300`}>
         {sidebarBody(collapsed)}
       </aside>
 
       {/* Mobile drawer */}
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-label="Menu">
-          <button type="button" aria-label="Close menu" onClick={() => setMobileOpen(false)} className="absolute inset-0 bg-brand-950/50 backdrop-blur-sm" />
-          <aside className={`absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col ${glass}`}>
-            <button type="button" onClick={() => setMobileOpen(false)} className="absolute right-3 top-3 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-white">Close</button>
+          <button type="button" aria-label="Close menu" onClick={() => setMobileOpen(false)} className="absolute inset-0 bg-brand-950/55 backdrop-blur-sm" />
+          <aside className={`absolute bottom-3 left-3 top-3 flex w-72 max-w-[85vw] flex-col rounded-[28px] ${glass}`}>
+            <button type="button" onClick={() => setMobileOpen(false)} className="absolute right-3 top-3 rounded-lg bg-white/60 px-2.5 py-1.5 text-xs font-semibold text-brand-900 shadow">Close</button>
             {sidebarBody(false, () => setMobileOpen(false))}
           </aside>
         </div>
       )}
 
-      <div className={`${collapsed ? "lg:pl-[76px]" : "lg:pl-64"} transition-[padding] duration-300`}>
-        {/* Glass top bar with icon actions */}
-        <header className="fcai-glass sticky top-0 z-30 rounded-b-3xl !border-x-0 !border-t-0">
+      <div className={`${collapsed ? "lg:pl-[108px]" : "lg:pl-[288px]"} transition-[padding] duration-300`}>
+        {/* Floating white liquid-glass top bar with icon actions */}
+        <header className="fcai-glass sticky top-4 z-30 mx-6 mt-4 rounded-[24px]">
           <div className="flex items-center gap-2 px-3 py-2.5 sm:px-6">
             <button type="button" onClick={() => (window.innerWidth < 1024 ? setMobileOpen(true) : toggleCollapsed())}
               className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white/80 text-slate-700 shadow-sm hover:bg-white" title={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-label="Toggle sidebar">
@@ -192,8 +192,8 @@ export default function DashboardShell({ children }: { children: React.ReactNode
           </div>
         </header>
 
-        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">{children}</main>
-        <footer className="border-t border-slate-200 px-6 py-4 text-center text-xs text-slate-400">
+        <main className="fcai-sheet fcai-glass mx-4 my-5 max-w-none rounded-[28px] px-4 py-6 sm:mx-6 sm:px-6">{children}</main>
+        <footer className="border-t border-white/15 px-6 py-4 text-center text-xs text-slate-300/80">
           FCAI – First Class AI · First Class Employment (Private) Limited, Sri Lanka · AI evaluations are advisory and require human review.
         </footer>
       </div>
