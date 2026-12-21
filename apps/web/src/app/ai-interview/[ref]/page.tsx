@@ -204,8 +204,12 @@ function ApplicantInterviewPage() {
    * - On a real synthesis error we retry once with the default voice, then
    *   surface a hint (voiceBlocked) instead of failing silently.
    */
-  const speak = useCallback((text: string) => {
-    if (!ttsRef.current) { pendingSpeakRef.current = ""; maybeAutoListen(); return; }
+  const speak = useCallback((text: string, opts?: { force?: boolean }) => {
+    // Auto-speech respects the voice setting; an explicit tap on a "Hear
+    // Sarah" button always speaks (the applicant asked to hear it, inside a
+    // user gesture — which mobile browsers also require for TTS).
+    const canSpeak = !!opts?.force || ttsRef.current;
+    if (!canSpeak) { pendingSpeakRef.current = ""; maybeAutoListen(); return; }
     if (!("speechSynthesis" in window) || !text) return;
     const gen = ++speakGenRef.current;
     pendingSpeakRef.current = text;
@@ -224,17 +228,17 @@ function ApplicantInterviewPage() {
     const segments = (text.match(/[^.!?]+[.!?]+["”)]?\s*|[^.!?]+$/g) || [text]).map(s => s.trim()).filter(Boolean);
     let retried = false;
     const queueSpeak = (useVoice: boolean) => {
-      if (speakGenRef.current !== gen || !ttsRef.current) return;
+      if (speakGenRef.current !== gen || !canSpeak) return;
       stopListening(); // never let the mic hear Sarah's own voice
       try { ss.resume(); } catch { /* ignore */ }
       ss.cancel();
       window.setTimeout(() => {
-        if (speakGenRef.current !== gen || !ttsRef.current) return;
+        if (speakGenRef.current !== gen || !canSpeak) return;
         const voice = pickVoice(useVoice);
         // CHAINED playback (one segment at a time, next starts on end): Chrome
         // Android drops/pauses utterances queued en masse, chaining is reliable.
         const playFrom = (idx: number) => {
-          if (speakGenRef.current !== gen || !ttsRef.current) return;
+          if (speakGenRef.current !== gen || !canSpeak) return;
           if (idx >= segments.length) {
             setSpeaking(false);
             window.clearInterval(speakResumeTimerRef.current);
@@ -242,7 +246,7 @@ function ApplicantInterviewPage() {
             return;
           }
           const u = new SpeechSynthesisUtterance(segments[idx]);
-          u.lang = lang; u.rate = 0.96; u.pitch = 1.05;
+          u.lang = lang; u.rate = 0.96; u.pitch = 1.05; u.volume = 1;
           if (voice) u.voice = voice;
           u.onstart = () => {
             if (speakGenRef.current !== gen) return;
@@ -529,7 +533,15 @@ function ApplicantInterviewPage() {
       // Behaviour prefs: dashboard defaults from server, overridden by this device's saved choices.
       {
         let prefs: any = { autoSubmitVoice: true, autoSubmitPauseSec: 10, voiceOnly: true, ttsEnabled: true, showTtsControls: true, ...(d.interviewSettings || {}) };
+        // This device's saved choices apply — EXCEPT the voice on/off choice
+        // when staff have hidden the voice controls: then the server setting
+        // wins, so a stale "voice off" saved on this device can never mute
+        // Sarah forever with no way for the applicant to turn her back on.
+        const serverTtsOn = prefs.ttsEnabled !== false;
+        const serverShowControls = prefs.showTtsControls !== false;
         try { const raw = localStorage.getItem("fcaiInterviewPrefs"); if (raw) prefs = { ...prefs, ...JSON.parse(raw) }; } catch { /* defaults */ }
+        prefs.showTtsControls = serverShowControls;
+        if (!serverShowControls) prefs.ttsEnabled = serverTtsOn;
         setAutoSubmit(prefs.autoSubmitVoice !== false); autoRef.current = prefs.autoSubmitVoice !== false;
         const vo = prefs.voiceOnly !== false; setVoiceOnly(vo); voiceOnlyRef.current = vo;
         const pauseSec = Math.min(30, Math.max(3, Number(prefs.autoSubmitPauseSec) || 10));
@@ -622,11 +634,11 @@ function ApplicantInterviewPage() {
     // Speak the already-on-screen question IMMEDIATELY (still inside the tap gesture,
     // so mobile browsers allow it), then refresh from the server and speak that too.
     const local = sarahText || currentQ?.text || "";
-    if (local) speak(local);
+    if (local) speak(local, { force: true });
     try {
       const d = await api(`/api/applicant/${ref}/repeat`);
       setSarahText(d.text);
-      speak(d.text);
+      speak(d.text, { force: true });
     } catch (e: any) { if (!local) setErr(e.message); }
   }
 
@@ -852,7 +864,7 @@ function ApplicantInterviewPage() {
             </ul>
             {info.type !== "LIVE" && (
               <>
-                <button type="button" onClick={() => { unlockSpeech(); speak(`Hello ${info.applicantName}, I am Sarah, your AI interviewer. Please allow the camera and microphone, then tap begin when you are ready.`); }} className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-brand-600 bg-brand-50 px-4 py-2.5 text-base font-bold text-brand-700 hover:bg-brand-100 sm:text-sm">
+                <button type="button" onClick={() => { unlockSpeech(); speak(`Hello ${info.applicantName}, I am Sarah, your AI interviewer. Please allow the camera and microphone, then tap begin when you are ready.`, { force: true }); }} className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg border border-brand-600 bg-brand-50 px-4 py-2.5 text-base font-bold text-brand-700 hover:bg-brand-100 sm:text-sm">
                   🔊 Test Sarah’s voice
                 </button>
                 {voiceBlocked && <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Sarah’s voice couldn’t start on this device — turn your sound up (check the silent switch on iPhone), allow sound/media in your browser, and try again in Chrome/Safari.</p>}

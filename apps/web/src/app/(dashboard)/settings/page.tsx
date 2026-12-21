@@ -197,11 +197,11 @@ export default function SettingsPage() {
             </label>
             <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-slate-50 px-4 py-3">
               <input type="checkbox" checked={interview.ttsEnabled !== false} onChange={e => setInterview({ ...interview, ttsEnabled: e.target.checked })} className="mt-0.5 h-4 w-4" />
-              <span className="text-sm"><strong>Sarah text-to-speech voice (default ON)</strong><span className="block text-xs text-slate-500">Controls whether Sarah speaks questions aloud in the applicant portal (browser voice). Applicants can mute/unmute locally during the interview.</span></span>
+              <span className="text-sm"><strong>Sarah text-to-speech voice (default ON — keep ON)</strong><span className="block text-xs text-slate-500">Controls whether Sarah speaks questions aloud automatically in the applicant portal (browser voice) on every PC and phone. Turn OFF only if you want a silent, read-only interview — applicants will hear nothing automatically (they can still tap “Hear Sarah” during the interview). Applicants can mute/unmute locally during the interview when the controls below are shown.</span></span>
             </label>
             <label className="flex cursor-pointer items-start gap-3 rounded-lg bg-slate-50 px-4 py-3">
               <input type="checkbox" checked={interview.showTtsControls !== false} onChange={e => setInterview({ ...interview, showTtsControls: e.target.checked })} className="mt-0.5 h-4 w-4" />
-              <span className="text-sm"><strong>Show text-to-speech controls (default ON)</strong><span className="block text-xs text-slate-500">Shows the Voice on/off and “Stop Sarah” controls in the applicant interview screen. Turn off to hide those controls (voice setting above still applies).</span></span>
+              <span className="text-sm"><strong>Show text-to-speech controls (default ON — keep ON)</strong><span className="block text-xs text-slate-500">Shows the Voice on/off and “Stop Sarah” controls in the applicant interview screen, so applicants can mute or bring back Sarah’s voice on their own device. If you hide these controls, the voice setting above applies to everyone on every device.</span></span>
             </label>
           </div>
           <p className="mt-2 text-xs text-slate-400">Note: link TTL env <code>INTERVIEW_TOKEN_TTL_HOURS</code> takes effect at creation time; restart after changing .env. The desktop app’s own Settings screen can also override these options on that PC (they then win over these dashboard defaults on that device).</p>
