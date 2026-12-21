@@ -310,7 +310,9 @@ async function getOcrWorker(): Promise<any> {
   if (!T?.createWorker) throw new Error("tesseract createWorker unavailable");
   const dir = findTessdataDir();
   dbg(`tessdata=${dir || "none(cdn)"}`);
+  const t0 = Date.now();
   cachedOcrWorker = await T.createWorker("eng", 1, dir ? { langPath: dir, cacheMethod: "readOnly" } : {});
+  dbg(`workerInit ms=${Date.now() - t0}`);
   return cachedOcrWorker;
 }
 
@@ -327,22 +329,29 @@ async function ocrBatch(jobs: { buf: Buffer; psm?: string }[], deadlineMs = 4200
     }
     const out: string[] = [];
     for (let ji = 0; ji < jobs.length; ji++) {
-      if (Date.now() - started > deadlineMs) {
-        dbg(`ocrDeadline: stopped before job${ji} after ${Date.now() - started}ms`);
+      const elapsed = Date.now() - started;
+      if (elapsed > deadlineMs) {
+        dbg(`ocrDeadline: stopped before job${ji} after ${elapsed}ms`);
         for (let k = ji; k < jobs.length; k++) out.push("");
         break;
       }
       const j = jobs[ji];
+      const jobStart = Date.now();
       try {
-        const r = await worker.recognize(j.buf, j.psm ? { psm: j.psm } : undefined);
+        // Race the job against the remaining budget: on slow shared hosting a
+        // single recognize() can run past the gateway timeout. Terminating
+        // the worker on expiry also kills the zombie job hogging the CPU.
+        const remaining = Math.max(1000, deadlineMs - elapsed);
+        const r: any = await Promise.race([
+          worker.recognize(j.buf, j.psm ? { psm: j.psm } : undefined),
+          new Promise((_, reject) => setTimeout(() => reject(new Error(`ocr job timeout ${remaining}ms`)), remaining)),
+        ]);
         const txt = r?.data?.text || "";
-        dbg(`job${ji} psm=${j.psm || "auto"} len=${txt.length}`);
+        dbg(`job${ji} psm=${j.psm || "auto"} len=${txt.length} ms=${Date.now() - jobStart}`);
         out.push(txt);
       } catch (e: any) {
-        dbg(`ocrJob: ${(e as Error)?.message || String(e)}`.slice(0, 220));
+        dbg(`ocrJob${ji} ms=${Date.now() - jobStart}: ${(e as Error)?.message || String(e)}`.slice(0, 220));
         out.push("");
-        // A failed job may have broken the cached worker — drop it so the
-        // next request recreates a clean one.
         try { await worker?.terminate(); } catch { /* gone */ }
         cachedOcrWorker = null;
         break;
@@ -467,7 +476,7 @@ async function cropUpscalePng(pngBuf: Buffer, y0Frac: number, y1Frac: number, ta
     const img = await napi.loadImage(pngBuf);
     const sy = Math.round(img.height * y0Frac);
     const sh = Math.max(1, Math.round(img.height * (y1Frac - y0Frac)));
-    const scale = targetW > 0 ? Math.min(2.5, Math.max(1, targetW / Math.max(1, img.width))) : 1;
+    const scale = targetW > 0 ? Math.min(2.5, Math.max(0.4, targetW / Math.max(1, img.width))) : 1;
     const canvas = napi.createCanvas(Math.round(img.width * scale), Math.round(sh * scale));
     const ctx = canvas.getContext("2d");
     ctx.drawImage(img, 0, sy, img.width, sh, 0, 0, canvas.width, canvas.height);
@@ -619,18 +628,34 @@ async function extractDocxText(buf: Buffer): Promise<string> {
 
 interface DetailedText { text: string; headerName?: string; viaOcr: boolean }
 
+/** OCR with a hard wall-clock cap so slow shared hosting returns a stored
+ *  (needsReview) result instead of a gateway timeout. */
+async function ocrWithDeadline(fileName: string, buf: Buffer, mimeType: string, passport: boolean): Promise<string> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      ocrScannedDocument(fileName, buf, mimeType, passport),
+      new Promise<string>((resolve) => { timer = setTimeout(() => { dbg("ocrOverallDeadline 48s"); resolve(""); }, 48000); }),
+    ]);
+  } catch {
+    return "";
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 async function extractTextDetailed(fileName: string, buf: Buffer, mimeType = "", passport = false): Promise<DetailedText> {
   const name = fileName.toLowerCase();
   if (name.endsWith(".pdf") || mimeType.includes("pdf")) {
     const det = await extractPdfVariants(buf);
     if (det.text.trim().length >= 40) return { text: det.text, headerName: det.headerName, viaOcr: false };
-    const ocr = await ocrScannedDocument(fileName, buf, mimeType, passport).catch(() => "");
+    const ocr = await ocrWithDeadline(fileName, buf, mimeType, passport);
     return { text: ocr, viaOcr: !!ocr.trim() };
   }
   if (name.endsWith(".docx")) return { text: await extractDocxText(buf), viaOcr: false };
   if (name.endsWith(".txt") || mimeType.startsWith("text/")) return { text: buf.toString("utf8").trim(), viaOcr: false };
   if (/\.(png|jpe?g|webp|gif|bmp|tiff?)$/.test(name) || mimeType.startsWith("image/")) {
-    const ocr = await ocrScannedDocument(fileName, buf, mimeType, passport).catch(() => "");
+    const ocr = await ocrWithDeadline(fileName, buf, mimeType, passport);
     return { text: ocr, viaOcr: !!ocr.trim() };
   }
   return { text: "", viaOcr: false };
