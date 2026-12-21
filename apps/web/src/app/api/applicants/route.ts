@@ -4,6 +4,7 @@ import { ok, fail, handleError, jsonBody, pagination, guard } from "@/lib/api";
 import { audit, maskPassport } from "@/lib/auth";
 import { hasPermission } from "@/lib/rbac";
 import { nextApplicantCode } from "@/lib/interview-ref";
+import { promoteIntakeDocuments, discardIntake, INTAKE_TYPES, type IntakeType } from "@/lib/services/document-intake";
 const s = (v: any): any => (v === "" || v === undefined || v === null ? undefined : String(v));
 const INCLUDE = { employer: true, country: true, job: true, _count: { select: { interviews: true, documents: true } } } as const;
 function shape(a: any, canSeePassport: boolean) {
@@ -50,6 +51,17 @@ export async function POST(req: Request) {
       }
     }
     await audit(u.id, "CREATE_APPLICANT", "Applicant", created.id, created.applicantCode);
+    // Document-first intake: promote staged passport/CV/contract files into this
+    // applicant's private documents (draftId + intakeDocs sent by the creation form).
+    const draftId = typeof b.draftId === "string" ? b.draftId.trim() : "";
+    const intakeDocs = Array.isArray(b.intakeDocs) ? b.intakeDocs : [];
+    if (draftId && intakeDocs.length) {
+      const docs = intakeDocs
+        .filter((d: any) => d && (INTAKE_TYPES as readonly string[]).includes(String(d.type || "").toUpperCase()) && d.storedName)
+        .map((d: any) => ({ type: String(d.type).toUpperCase() as IntakeType, storedName: String(d.storedName), fileName: String(d.fileName || d.storedName), mimeType: String(d.mimeType || ""), sizeBytes: Number(d.sizeBytes || 0) }));
+      if (docs.length) await promoteIntakeDocuments(created.id, draftId, docs).catch(() => null);
+      await discardIntake(draftId).catch(() => null);
+    }
     return ok(shape(created, hasPermission(u.role, "applicants:passport")), 201);
   } catch (e) { return handleError(e); }
 }

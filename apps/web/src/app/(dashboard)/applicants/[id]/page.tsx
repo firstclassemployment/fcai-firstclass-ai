@@ -1,12 +1,14 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { apiGet, apiPost, apiPut, fmtDate, parseList, DOCUMENT_TYPES, REQUIRED_DOCUMENT_TYPES, docTypeLabel } from "@/lib/client";
-import { PageHeader, Card, Field, TextInput, TextArea, SelectInput, FormError, Loading, Alert, Badge, ScoreBadge, btnPrimary, btnSecondary } from "@/components/ui";
+import { apiGet, apiPost, apiPut, apiDelete, fmtDate, parseList, DOCUMENT_TYPES, REQUIRED_DOCUMENT_TYPES, docTypeLabel } from "@/lib/client";
+import { PageHeader, Card, Field, TextInput, TextArea, SelectInput, FormError, Loading, Alert, Badge, ScoreBadge, btnPrimary, btnSecondary, btnDanger } from "@/components/ui";
 
 export default function ApplicantDetailPage() {
   const { id } = useParams() as { id: string };
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [a, setA] = useState<any>(null);
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
@@ -30,6 +32,15 @@ export default function ApplicantDetailPage() {
     ]).then(([e, c, j]) => setLookups({ employers: e.items || [], countries: c.items || [], jobs: j.items || [] }));
   }, []);
 
+  useEffect(() => {
+    if (a && searchParams.get("edit") === "1" && !editing) {
+      setForm({ ...a });
+      setEditing(true);
+    }
+    // Runs when the applicant record arrives; edit deep-link from the list lands here.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [a?.id]);
+
   if (err) return <FormError msg={err} />;
   if (!a) return <Loading label="Loading applicant…" />;
 
@@ -37,6 +48,44 @@ export default function ApplicantDetailPage() {
     ev.preventDefault(); setErr(""); setMsg("");
     try { const updated = await apiPut(`/api/applicants/${id}`, form); setA(updated); setEditing(false); setMsg("Profile saved."); }
     catch (e: any) { setErr(e.message); }
+  }
+  async function reExtract() {
+    setErr(""); setMsg("");
+    try {
+      const r = await apiPost(`/api/applicants/${id}/extract`, {});
+      const f = r.fields || {};
+      // Fill only empty fields from the re-extraction (never overwrite typed data silently).
+      setForm(prev => {
+        const next = { ...prev };
+        for (const [k, v] of Object.entries(f)) {
+          if (v && !String(next[k] || "").trim()) next[k] = v;
+        }
+        if (r.matches?.employerId && !next.employerId) next.employerId = r.matches.employerId;
+        if (r.matches?.countryId && !next.countryId) next.countryId = r.matches.countryId;
+        if (r.matches?.jobId && !next.jobId) next.jobId = r.matches.jobId;
+        return next;
+      });
+      setEditing(true);
+      setMsg(`Recognised ${Object.keys(f).length} field(s) from the uploaded documents and filled the empty ones — please verify, then Save profile.`);
+    } catch (e: any) { setErr(e.message); }
+  }
+  async function deleteApplicant() {
+    const interviews = a.interviews?.length ?? 0;
+    const documents = a.documents?.length ?? 0;
+    const recordings = (a.interviews || []).reduce((n: number, i: any) => n + (i.recordings?.length || 0), 0);
+    const impact = [
+      interviews ? `${interviews} interview(s)` : null,
+      documents ? `${documents} document(s)` : null,
+      recordings ? `${recordings} recording(s)` : null,
+    ].filter(Boolean).join(", ");
+    if (!window.confirm(`PERMANENTLY DELETE ${a.fullName} (${a.applicantCode})?\n\nThis cannot be undone.${impact ? `\n\nAlso removed: ${impact}.` : ""}`)) return;
+    if (!window.confirm(`Confirm permanent deletion of ${a.fullName}?`)) return;
+    setErr(""); setMsg("");
+    try {
+      await apiDelete(`/api/applicants/${id}`);
+      router.push("/applicants");
+      router.refresh();
+    } catch (e: any) { setErr(e.message); }
   }
   async function uploadDoc() {
     const file = fileRef.current?.files?.[0];
@@ -64,7 +113,9 @@ export default function ApplicantDetailPage() {
       <PageHeader title={a.fullName} subtitle={`${a.applicantCode} · ${a.applyingPosition || a.job?.title || ""}`}
         actions={<>
           <Link href={`/interviews/new?applicantId=${a.id}`} className={btnPrimary}>🎙️ New interview</Link>
-          {!editing && <button className={btnSecondary} onClick={startEdit}>Edit profile</button>}
+          {!editing && <button className={btnSecondary} onClick={startEdit} title="Edit / modify applicant details">✏️ Edit / Modify</button>}
+          {!editing && <button className={btnSecondary} onClick={() => void reExtract()} title="Re-read the uploaded passport/CV/contract and auto-fill empty fields">✨ Auto-fill from documents</button>}
+          <button className={btnDanger} onClick={() => void deleteApplicant()} title="Permanently delete this applicant and related records">🗑️ Delete applicant</button>
         </>} />
       <FormError msg={err} />
       {msg && <Alert tone="success">{msg}</Alert>}

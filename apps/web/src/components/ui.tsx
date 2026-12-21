@@ -39,7 +39,7 @@ export const btnDanger = "inline-flex items-center gap-2 rounded-lg bg-red-600 p
 export const inputCls = "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100";
 export const labelCls = "mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500";
 
-export function Field({ label, children, hint }: { label: string; children: React.ReactNode; hint?: string }) {
+export function Field({ label, children, hint }: { label: React.ReactNode; children: React.ReactNode; hint?: string }) {
   return <label className="block"><span className={labelCls}>{label}</span>{children}{hint && <span className="mt-1 block text-xs text-slate-400">{hint}</span>}</label>;
 }
 export function TextInput(props: React.InputHTMLAttributes<HTMLInputElement>) { return <input {...props} className={`${inputCls} ${props.className || ""}`} />; }

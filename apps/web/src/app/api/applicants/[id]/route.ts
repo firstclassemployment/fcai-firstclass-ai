@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { ok, fail, handleError, jsonBody, guard } from "@/lib/api";
 import { audit, maskPassport } from "@/lib/auth";
 import { hasPermission } from "@/lib/rbac";
+import { storageCandidates } from "@/lib/storage";
+import { rm, unlink } from "fs/promises";
 const s = (v: any): any => (v === "" || v === undefined || v === null ? undefined : String(v));
 const INCLUDE = { employer: true, country: true, job: true, documents: true, interviews: { include: { evaluations: true }, orderBy: { createdAt: "desc" as const } } } as const;
 function shape(a: any, can: boolean) { return { ...a, passportNumber: can ? a.passportNumber : maskPassport(a.passportNumber), interviews: (a.interviews || []).map(({ tokenHash, ...r }: any) => r) }; }
@@ -33,8 +35,53 @@ export async function PUT(req: Request, ctx: { params: { id: string } }) {
 export async function DELETE(_req: Request, ctx: { params: { id: string } }) {
   try {
     const u = await guard("applicants:manage");
+    const applicant = await prisma.applicant.findUnique({
+      where: { id: ctx.params.id },
+      include: {
+        documents: { select: { filePath: true } },
+        interviews: { select: { id: true, recordings: { select: { filePath: true } } } },
+        _count: { select: { interviews: true, documents: true } },
+      },
+    });
+    if (!applicant) return fail("Applicant not found", 404);
+
+    const interviewIds = applicant.interviews.map((i) => i.id);
+    const recordingPaths = applicant.interviews.flatMap((i) => i.recordings.map((r) => r.filePath));
+    const documentPaths = applicant.documents.map((d) => d.filePath);
+
+    // Interview.applicant has no cascade in the deployed schema, while its
+    // child rows do. Remove children explicitly, then the interviews, then
+    // the applicant (documents cascade from the applicant row).
+    if (interviewIds.length) {
+      await prisma.interviewEvaluation.deleteMany({ where: { interviewId: { in: interviewIds } } });
+      await prisma.interviewResponse.deleteMany({ where: { interviewId: { in: interviewIds } } });
+      await prisma.interviewQuestion.deleteMany({ where: { interviewId: { in: interviewIds } } });
+      await prisma.interviewRecording.deleteMany({ where: { interviewId: { in: interviewIds } } });
+      await prisma.interviewReport.deleteMany({ where: { interviewId: { in: interviewIds } } });
+      await prisma.interview.deleteMany({ where: { id: { in: interviewIds } } });
+    }
     await prisma.applicant.delete({ where: { id: ctx.params.id } });
-    await audit(u.id, "DELETE_APPLICANT", "Applicant", ctx.params.id);
-    return ok({ deleted: true });
+
+    // Best-effort private-file cleanup after the DB rows are gone.
+    for (const filePath of [...documentPaths, ...recordingPaths]) {
+      for (const candidate of storageCandidates(...filePath.split("/"))) {
+        await unlink(candidate).catch(() => null);
+      }
+    }
+    await rm(storageCandidates("applicants", ctx.params.id)[0], { recursive: true, force: true }).catch(() => null);
+
+    await audit(
+      u.id,
+      "DELETE_APPLICANT",
+      "Applicant",
+      ctx.params.id,
+      `${applicant.applicantCode} ${applicant.fullName}; interviews=${applicant._count.interviews}; documents=${applicant._count.documents}`
+    );
+    return ok({
+      deleted: true,
+      deletedInterviews: applicant._count.interviews,
+      deletedDocuments: applicant._count.documents,
+      deletedRecordings: recordingPaths.length,
+    });
   } catch (e) { return handleError(e); }
 }
