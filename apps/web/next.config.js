@@ -11,8 +11,8 @@ module.exports = {
       // resolved relative to the package and is NOT traced by default on
       // some hosts — extraction then fails with "Cannot find module
       // pdf.worker..."). Canvas native binaries are included for the same reason.
-      "/api/applicants/intake": ["./tessdata/**/*", "./node_modules/pdfjs-dist/**/*", "./node_modules/@napi-rs/**/*"],
-      "/api/applicants/[id]/extract": ["./tessdata/**/*", "./node_modules/pdfjs-dist/**/*", "./node_modules/@napi-rs/**/*"],
+      "/api/applicants/intake": ["./tessdata/**/*", "./node_modules/pdfjs-dist/**/*", "./node_modules/@napi-rs/**/*", "./node_modules/tesseract.js/**/*", "./node_modules/tesseract.js-core/**/*"],
+      "/api/applicants/[id]/extract": ["./tessdata/**/*", "./node_modules/pdfjs-dist/**/*", "./node_modules/@napi-rs/**/*", "./node_modules/tesseract.js/**/*", "./node_modules/tesseract.js-core/**/*"],
     },
   },
 };

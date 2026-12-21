@@ -311,7 +311,14 @@ async function getOcrWorker(): Promise<any> {
   const dir = findTessdataDir();
   dbg(`tessdata=${dir || "none(cdn)"}`);
   const t0 = Date.now();
-  cachedOcrWorker = await T.createWorker("eng", 1, dir ? { langPath: dir, cacheMethod: "readOnly" } : {});
+  const wp = T.createWorker("eng", 1, dir ? { langPath: dir, cacheMethod: "readOnly" } : {});
+  // Keep the worker if it finishes after we stop waiting (slow/shared hosts),
+  // but never block the OCR queue forever on a stuck creation.
+  wp.then((w: any) => { if (!cachedOcrWorker) cachedOcrWorker = w; }).catch(() => null);
+  cachedOcrWorker = await Promise.race([
+    wp,
+    new Promise((_, reject) => setTimeout(() => reject(new Error("tesseract worker creation timeout 25s")), 25000)),
+  ]);
   dbg(`workerInit ms=${Date.now() - t0}`);
   return cachedOcrWorker;
 }
