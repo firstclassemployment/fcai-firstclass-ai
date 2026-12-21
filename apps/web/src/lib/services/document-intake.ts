@@ -300,33 +300,56 @@ function findTessdataDir(): string | undefined {
 
 // OCR jobs run strictly one at a time: each tesseract worker is heavy and
 // uploads are rare, so serialising avoids exhausting shared-host memory.
+// The worker (with language data loaded) is cached and reused across
+// requests — recreating it per upload cost several seconds on shared hosting.
 let ocrChain: Promise<any> = Promise.resolve();
-async function ocrBatch(jobs: { buf: Buffer; psm?: string }[]): Promise<string[]> {
+let cachedOcrWorker: any = null;
+async function getOcrWorker(): Promise<any> {
+  if (cachedOcrWorker) return cachedOcrWorker;
+  const T: any = await import("tesseract.js").catch((e: any) => { dbg(`tesseractImport: ${(e as Error)?.message || String(e)}`.slice(0, 220)); return null; });
+  if (!T?.createWorker) throw new Error("tesseract createWorker unavailable");
+  const dir = findTessdataDir();
+  dbg(`tessdata=${dir || "none(cdn)"}`);
+  cachedOcrWorker = await T.createWorker("eng", 1, dir ? { langPath: dir, cacheMethod: "readOnly" } : {});
+  return cachedOcrWorker;
+}
+
+async function ocrBatch(jobs: { buf: Buffer; psm?: string }[], deadlineMs = 42000): Promise<string[]> {
   const run = async (): Promise<string[]> => {
-    const T: any = await import("tesseract.js").catch((e: any) => { dbg(`tesseractImport: ${(e as Error)?.message || String(e)}`.slice(0, 220)); return null; });
-    if (!T?.createWorker) { dbg("tesseract: createWorker unavailable"); return jobs.map(() => ""); }
-    const dir = findTessdataDir();
-    dbg(`tessdata=${dir || "none(cdn)"} jobs=${jobs.length}`);
+    const started = Date.now();
     let worker: any;
     try {
-      worker = await T.createWorker("eng", 1, dir ? { langPath: dir, cacheMethod: "readOnly" } : {});
-      const out: string[] = [];
-      for (let ji = 0; ji < jobs.length; ji++) {
-        const j = jobs[ji];
-        try {
-          const r = await worker.recognize(j.buf, j.psm ? { psm: j.psm } : undefined);
-          const txt = r?.data?.text || "";
-          dbg(`job${ji} psm=${j.psm || "auto"} len=${txt.length}`);
-          out.push(txt);
-        } catch (e: any) { dbg(`ocrJob: ${(e as Error)?.message || String(e)}`.slice(0, 220)); out.push(""); }
-      }
-      return out;
+      worker = await getOcrWorker();
     } catch (e: any) {
       dbg(`tesseractWorker: ${(e as Error)?.message || String(e)}`.slice(0, 220));
+      cachedOcrWorker = null;
       return jobs.map(() => "");
-    } finally {
-      try { await worker?.terminate(); } catch { /* already gone */ }
     }
+    const out: string[] = [];
+    for (let ji = 0; ji < jobs.length; ji++) {
+      if (Date.now() - started > deadlineMs) {
+        dbg(`ocrDeadline: stopped before job${ji} after ${Date.now() - started}ms`);
+        for (let k = ji; k < jobs.length; k++) out.push("");
+        break;
+      }
+      const j = jobs[ji];
+      try {
+        const r = await worker.recognize(j.buf, j.psm ? { psm: j.psm } : undefined);
+        const txt = r?.data?.text || "";
+        dbg(`job${ji} psm=${j.psm || "auto"} len=${txt.length}`);
+        out.push(txt);
+      } catch (e: any) {
+        dbg(`ocrJob: ${(e as Error)?.message || String(e)}`.slice(0, 220));
+        out.push("");
+        // A failed job may have broken the cached worker — drop it so the
+        // next request recreates a clean one.
+        try { await worker?.terminate(); } catch { /* gone */ }
+        cachedOcrWorker = null;
+        break;
+      }
+    }
+    while (out.length < jobs.length) out.push("");
+    return out;
   };
   const result = ocrChain.then(run, run);
   ocrChain = result.then(() => null, () => null);
@@ -425,7 +448,9 @@ function extractEmbeddedJpegImages(buf: Buffer, maxImages = 3): Buffer[] {
     idx = eIdx + 9;
     let dataEnd = eIdx;
     while (dataEnd > dataStart && (buf[dataEnd - 1] === 10 || buf[dataEnd - 1] === 13)) dataEnd--;
-    if (dataEnd - dataStart > 2 && buf[dataStart] === 0xff && buf[dataStart + 1] === 0xd8) {
+    // Require a plausible scan size — this skips EXIF thumbnails/previews that
+    // also start with the JPEG SOI marker inside the main image stream.
+    if (dataEnd - dataStart > 30000 && buf[dataStart] === 0xff && buf[dataStart + 1] === 0xd8) {
       out.push(Buffer.from(buf.subarray(dataStart, dataEnd)));
     }
   }
@@ -497,13 +522,12 @@ async function ocrScannedDocument(fileName: string, buf: Buffer, mimeType: strin
   try {
     const name = fileName.toLowerCase();
     const isPdf = name.endsWith(".pdf") || mimeType.includes("pdf");
-    const jobs: { buf: Buffer; psm?: string }[] = [];
     let firstPng: Buffer | null = null;
+    let pagePngs: Buffer[] = [];
     if (isPdf) {
       // Prefer embedded JPEG scans (no renderer needed); fall back to rendering.
       // Embedded scans are often stored sideways — the PDF page /Rotate value
       // says how far clockwise to turn them upright.
-      let pages: Buffer[] = [];
       const embedded = extractEmbeddedJpegImages(buf, 3);
       if (embedded.length) {
         const rotations = await pdfPageRotations(buf, embedded.length).catch(() => [] as number[]);
@@ -515,33 +539,37 @@ async function ocrScannedDocument(fileName: string, buf: Buffer, mimeType: strin
             const rotated = await rotatePng(png, rot).catch(() => null);
             if (rotated) png = rotated;
           }
-          pages.push(png || embedded[i]);
+          pagePngs.push(png || embedded[i]);
         }
       } else {
-        pages = await renderPdfPagesToPng(buf, 3);
+        pagePngs = await renderPdfPagesToPng(buf, 3);
       }
-      if (!pages.length) return "";
-      firstPng = pages[0];
-      for (const pg of pages) jobs.push({ buf: pg });
-      if (passport) {
-        const crop = await thresholdCropPng(pages[0], 0.78, 0.995);
-        if (crop) jobs.push({ buf: crop, psm: "6" });
-        const bio = await cropUpscalePng(pages[0], 0.46, 0.84);
-        if (bio) jobs.push({ buf: bio });
-      }
+      if (!pagePngs.length) return "";
+      firstPng = pagePngs[0];
     } else {
       const png = await imageBufferToPng(buf);
       if (!png) return "";
       firstPng = png;
-      jobs.push({ buf: png });
-      if (passport) {
-        const crop = await thresholdCropPng(png, 0.74, 0.995);
-        if (crop) jobs.push({ buf: crop, psm: "6" });
-        const bio = await cropUpscalePng(png, 0.42, 0.82);
-        if (bio) jobs.push({ buf: bio });
-      }
+      pagePngs = [png];
     }
-    const texts = await ocrBatch(jobs);
+    const texts: string[] = [];
+    if (passport && firstPng) {
+      // Fast path first (hosting gateways time out around a minute): the
+      // thresholded MRZ band + the printed bio zone carry every passport
+      // field. Whole-page OCR only runs if the MRZ separator never appears.
+      const jobs: { buf: Buffer; psm?: string }[] = [];
+      const crop = await thresholdCropPng(firstPng, isPdf ? 0.78 : 0.74, 0.995);
+      if (crop) jobs.push({ buf: crop, psm: "6" });
+      const bio = await cropUpscalePng(firstPng, isPdf ? 0.46 : 0.42, isPdf ? 0.84 : 0.82);
+      if (bio) jobs.push({ buf: bio });
+      texts.push(...await ocrBatch(jobs));
+      if (!texts.join("\n").includes("<<")) {
+        const [whole] = await ocrBatch([{ buf: firstPng }]);
+        texts.push(whole || "");
+      }
+    } else {
+      texts.push(...await ocrBatch(pagePngs.map((pg) => ({ buf: pg }))));
+    }
     // Passport MRZ not found (probably rotated scans/photos): try the other
     // orientations until the "<<" name separator shows up.
     if (passport && firstPng && !texts.join("\n").includes("<<")) {
@@ -1078,7 +1106,7 @@ async function aiExtract(text: string, type: IntakeType): Promise<Partial<Extrac
     const r = await aiChat([
       { role: "system", content: `You extract structured data from documents. ${fieldGuide} Reply with ONLY a JSON object (keys as listed, values strings or null). Never invent values that are not in the text; use null when unsure.` },
       { role: "user", content: text.slice(0, 12000) },
-    ], { timeoutMs: 45000, numPredict: 900, temperature: 0.1 });
+    ], { timeoutMs: 20000, numPredict: 900, temperature: 0.1 });
     if (r.engine === "mock-heuristic") return {};
     const start = r.text.indexOf("{");
     const end = r.text.lastIndexOf("}");
