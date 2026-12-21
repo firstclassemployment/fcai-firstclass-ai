@@ -119,7 +119,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
           const active = pathname === n.href || pathname.startsWith(n.href + "/");
           return (
             <Link key={n.href} href={n.href} onClick={onNavigate} title={isCollapsed ? n.label : undefined}
-              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${isCollapsed ? "justify-center" : ""} ${active ? "bg-white/90 text-brand-900 shadow-lg shadow-black/10" : "text-brand-50 hover:bg-white/10 hover:text-white"}`}>
+              className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm font-medium transition ${isCollapsed ? "justify-center" : ""} ${active ? "bg-white/85 text-brand-900 shadow-lg shadow-black/15 ring-1 ring-white/60 backdrop-blur-md" : "text-brand-50 hover:bg-white/15 hover:text-white hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]"}`}>
               <NavIcon path={n.svg} className="h-5 w-5 shrink-0" />
               {!isCollapsed && <span className="truncate">{n.label}</span>}
             </Link>
@@ -139,7 +139,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
     </>
   );
 
-  const glass = "bg-brand-900/70 backdrop-blur-xl saturate-150 shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_18px_50px_rgba(15,32,72,0.35)] border-r border-white/15";
+  const glass = "fcai-glass-dark";
 
   return (
     <div className="fcai-canvas min-h-screen">
@@ -161,7 +161,7 @@ export default function DashboardShell({ children }: { children: React.ReactNode
 
       <div className={`${collapsed ? "lg:pl-[76px]" : "lg:pl-64"} transition-[padding] duration-300`}>
         {/* Glass top bar with icon actions */}
-        <header className="sticky top-0 z-30 border-b border-white/40 bg-white/60 shadow-sm backdrop-blur-xl">
+        <header className="fcai-glass sticky top-0 z-30 rounded-b-3xl !border-x-0 !border-t-0">
           <div className="flex items-center gap-2 px-3 py-2.5 sm:px-6">
             <button type="button" onClick={() => (window.innerWidth < 1024 ? setMobileOpen(true) : toggleCollapsed())}
               className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white/80 text-slate-700 shadow-sm hover:bg-white" title={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-label="Toggle sidebar">

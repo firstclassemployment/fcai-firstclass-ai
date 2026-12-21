@@ -82,7 +82,7 @@ export function Loading({ label = "Loading…" }: { label?: string }) {
   return <div className="flex items-center gap-3 rounded-xl bg-white px-5 py-8 text-sm text-slate-500 shadow-sm"><span className="h-5 w-5 animate-spin rounded-full border-2 border-brand-600 border-t-transparent" />{label}</div>;
 }
 export function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <div className={`rounded-2xl border border-slate-200 bg-white shadow-sm ${className}`}>{children}</div>;
+  return <div className={`fcai-glass rounded-3xl ${className}`}>{children}</div>;
 }
 export function SearchBar({ value, onChange, placeholder = "Search…" }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
   return <input value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} className="w-full max-w-sm rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100" />;

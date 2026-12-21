@@ -189,7 +189,14 @@ export default function App() {
     } catch (e: any) { setErr(String(e?.message || e)); }
   }
 
-  const card: React.CSSProperties = { background: "#fff", borderRadius: 16, padding: 26, boxShadow: "0 18px 50px rgba(0,0,0,.35)" };
+  const card: React.CSSProperties = {
+    background: "linear-gradient(155deg, rgba(255,255,255,0.72), rgba(255,255,255,0.48) 55%, rgba(255,255,255,0.58))",
+    backdropFilter: "blur(22px) saturate(170%)",
+    WebkitBackdropFilter: "blur(22px) saturate(170%)",
+    border: "1px solid rgba(255,255,255,0.6)",
+    borderRadius: 20, padding: 26,
+    boxShadow: "inset 0 1px 0 rgba(255,255,255,0.7), 0 22px 55px rgba(0,0,0,.35)",
+  };
   const label: React.CSSProperties = { display: "block", fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".04em", color: "#64748b", marginBottom: 6 };
   const input: React.CSSProperties = { width: "100%", padding: "10px 12px", border: "1px solid #cbd5e1", borderRadius: 8, fontSize: 14, boxSizing: "border-box" };
   const btnSecondary: React.CSSProperties = { padding: "10px 16px", borderRadius: 8, border: "1px solid #cbd5e1", background: "#fff", fontWeight: 700, cursor: "pointer" };
