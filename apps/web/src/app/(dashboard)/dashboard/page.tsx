@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { apiGet, fmtDate, fmtDateOnly, prettyStatus } from "@/lib/client";
+import { apiGet, fmtDate, fmtScheduled, prettyStatus } from "@/lib/client";
 import { PageHeader, Card, Loading, FormError, Badge, ScoreBadge, btnPrimary, btnSecondary } from "@/components/ui";
 
 /** Line icons matching the sidebar (DashboardShell NAV icons), tinted per stat. */
@@ -91,7 +91,7 @@ export default function DashboardPage() {
                 {(d.upcoming || []).map((i: any) => (
                   <li key={i.id} className="flex justify-between border-b pb-2 last:border-0">
                     <Link href={`/interviews/${i.id}`} className="font-medium text-brand-700 hover:underline">{i.reference}</Link>
-                    <span className="text-slate-500">{i.applicant?.fullName} · {fmtDateOnly(i.scheduledAt)}</span>
+                    <span className="text-slate-500">{i.applicant?.fullName} · {fmtScheduled(i.scheduledAt)} (SL)</span>
                   </li>
                 ))}
               </ul>

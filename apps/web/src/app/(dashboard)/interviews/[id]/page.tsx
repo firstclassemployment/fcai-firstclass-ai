@@ -2,7 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { apiGet, apiPost, apiPut, apiDelete, fmtDate, parseList, prettyStatus, attendanceInfo } from "@/lib/client";
+import { apiGet, apiPost, apiPut, apiDelete, fmtDate, fmtScheduled, parseList, prettyStatus, attendanceInfo } from "@/lib/client";
+import ScheduledDateTimeInput from "@/components/ScheduledDateTimeInput";
 import { PageHeader, Card, Field, TextArea, TextInput, SelectInput, FormError, Loading, Alert, Badge, ScoreBadge, AttendanceBadge, btnPrimary, btnSecondary, btnDanger, CopyButton } from "@/components/ui";
 import ReportView from "@/components/ReportView";
 import InviteDialog from "@/components/InviteDialog";
@@ -41,11 +42,7 @@ export default function InterviewDetailPage() {
       const d = await apiGet(`/api/interviews/${id}`);
       setIt(d); setRemarks(d.staffRemarks || ""); setResult(d.result || ""); setStatus(d.status || "");
       setAssignedStaffId(d.assignedStaffId || "");
-      if (d.scheduledAt) {
-        const dt = new Date(d.scheduledAt);
-        const pad = (n: number) => String(n).padStart(2, "0");
-        setScheduledAt(`${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}T${pad(dt.getHours())}:${pad(dt.getMinutes())}`);
-      } else setScheduledAt("");
+      setScheduledAt(d.scheduledAt && !isNaN(new Date(d.scheduledAt).getTime()) ? new Date(d.scheduledAt).toISOString() : "");
       const edits: any = {};
       for (const e of d.evaluations || []) edits[e.id] = { score: String(e.score ?? ""), comment: e.reviewerComment || "" };
       setReviewEdits(edits);
@@ -76,7 +73,7 @@ export default function InterviewDetailPage() {
     try {
       await apiPut(`/api/interviews/${it.id}`, {
         status, staffRemarks: remarks,
-        scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : undefined,
+        scheduledAt: scheduledAt ? new Date(scheduledAt).toISOString() : null,
         assignedStaffId: assignedStaffId || null,
       });
       setMsg("Interview details saved."); load();
@@ -166,7 +163,7 @@ export default function InterviewDetailPage() {
               <div><dt className="text-xs font-semibold uppercase text-slate-400">Country / Visa</dt><dd>{it.country?.name || "—"} · {it.visaCategory?.name || "—"}</dd></div>
               <div><dt className="text-xs font-semibold uppercase text-slate-400">Type / Mode / Language</dt><dd>{prettyStatus(it.type)} · {it.mode} · {it.language}</dd></div>
               <div><dt className="text-xs font-semibold uppercase text-slate-400">Attendance</dt><dd><AttendanceBadge info={attendanceInfo(it)} long />{attendanceInfo(it).kind === "notattended" && <span className="block text-xs text-slate-400">Notify the applicant (email / WhatsApp / SMS) from the Invite button above.</span>}{attendanceInfo(it).kind === "cancelled" && <span className="block text-xs text-slate-400">Cancelled after starting — {it.responses?.length || 0} answer(s) recorded. You can resume via a regenerated link.</span>}</dd></div>
-              <div><dt className="text-xs font-semibold uppercase text-slate-400">Scheduled</dt><dd>{fmtDate(it.scheduledAt)}</dd></div>
+              <div><dt className="text-xs font-semibold uppercase text-slate-400">Scheduled</dt><dd>{fmtScheduled(it.scheduledAt)}{it.scheduledAt && <span className="text-xs text-slate-400"> (Sri Lanka time)</span>}</dd></div>
               <div><dt className="text-xs font-semibold uppercase text-slate-400">Started / Completed / Duration</dt><dd>{fmtDate(it.startedAt)} → {fmtDate(it.completedAt)}{it.durationSec ? ` · ${Math.round(it.durationSec / 60)} min` : ""}</dd></div>
               <div><dt className="text-xs font-semibold uppercase text-slate-400">Assigned staff</dt><dd>{it.assignedStaff?.fullName || "—"}</dd></div>
               <div><dt className="text-xs font-semibold uppercase text-slate-400">Questions / Responses</dt><dd>{it.questions?.length} / {it.responses?.length}</dd></div>
@@ -180,7 +177,7 @@ export default function InterviewDetailPage() {
                 <option value="">—</option><option value="PASS_RECOMMENDED">Pass recommended</option><option value="BORDERLINE_REVIEW">Borderline — review</option><option value="DEVELOPMENT_RECOMMENDED">Development recommended</option>
               </SelectInput></Field>
               <div className="sm:col-span-2"><Field label="Staff remarks"><TextArea value={remarks} onChange={e => setRemarks(e.target.value)} rows={4} /></Field></div>
-              <Field label="Scheduled date / time"><TextInput type="datetime-local" value={scheduledAt} onChange={e => setScheduledAt(e.target.value)} /></Field>
+              <div className="sm:col-span-2"><Field label="Scheduled date / time (Sri Lanka time)"><ScheduledDateTimeInput value={scheduledAt} onChange={setScheduledAt} /></Field></div>
               <Field label="Assigned staff"><SelectInput value={assignedStaffId} onChange={e => setAssignedStaffId(e.target.value)}>
                 <option value="">— Unassigned —</option>
                 {staffOptions.map((s: any) => <option key={s.id} value={s.id}>{s.fullName} ({s.role?.name || ""})</option>)}

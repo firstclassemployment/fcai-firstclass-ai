@@ -4,11 +4,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/client";
 import { PageHeader, Card, Field, TextInput, SelectInput, FormError, Alert, btnPrimary, btnSecondary, CopyButton } from "@/components/ui";
+import ScheduledDateTimeInput from "@/components/ScheduledDateTimeInput";
 
 function NewInterviewPage() {
   const router = useRouter();
   const params = useSearchParams();
-  const [form, setForm] = useState<Record<string, any>>({ applicantId: params.get("applicantId") || "", type: "EMBASSY_MOCK", mode: "ASSESSMENT", language: "English" });
+  const [form, setForm] = useState<Record<string, any>>({ applicantId: params.get("applicantId") || "", type: "EMBASSY_MOCK", mode: "ASSESSMENT", language: "English", scheduledAt: new Date().toISOString() });
   const [lookups, setLookups] = useState<any>({ applicants: [], jobs: [], visas: [], employers: [], countries: [], staff: [] });
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -68,7 +69,7 @@ function NewInterviewPage() {
           </div>
           <div className="mt-5 flex gap-2">
             <button className={btnPrimary} onClick={() => router.push(`/interviews/${created.id}`)}>Open interview</button>
-            <button className={btnSecondary} onClick={() => { setCreated(null); setPinSelected([]); setForm({ type: "EMBASSY_MOCK", mode: "ASSESSMENT", language: "English" }); }}>Create another</button>
+            <button className={btnSecondary} onClick={() => { setCreated(null); setPinSelected([]); setForm({ type: "EMBASSY_MOCK", mode: "ASSESSMENT", language: "English", scheduledAt: new Date().toISOString() }); }}>Create another</button>
           </div>
         </Card>
       ) : (
@@ -90,7 +91,7 @@ function NewInterviewPage() {
               <Field label="Interview Language"><SelectInput value={form.language} onChange={e => set("language", e.target.value)}>
                 {["English","Sinhala","Tamil","Greek","German","French"].map(l => <option key={l}>{l}</option>)}
               </SelectInput><span className="text-xs text-slate-400">Other languages depend on the configured AI/speech provider.</span></Field>
-              <Field label="Scheduled Date/Time"><TextInput type="datetime-local" value={form.scheduledAt || ""} onChange={e => set("scheduledAt", e.target.value)} /></Field>
+              <div className="sm:col-span-2"><Field label="Scheduled Date/Time (Sri Lanka time)"><ScheduledDateTimeInput value={form.scheduledAt || ""} onChange={(iso) => set("scheduledAt", iso)} /></Field></div>
               <Field label="Assigned Staff"><SelectInput value={form.assignedStaffId || ""} onChange={e => set("assignedStaffId", e.target.value)}><option value="">— Unassigned —</option>{lookups.staff.map((s: any) => <option key={s.id} value={s.id}>{s.fullName} ({s.role?.name || ""})</option>)}</SelectInput></Field>
             </div>
             <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50/60 p-4">

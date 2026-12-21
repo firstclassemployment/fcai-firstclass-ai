@@ -121,7 +121,8 @@ export default function ApplicantIntakeWizard({
         <p className="text-sm font-bold text-brand-900">📄 Step 1 — Upload documents (auto-recognition)</p>
         <p className="mt-1 text-xs text-slate-600">
           Upload the passport, CV and contract first. FCAI reads them and <strong>auto-fills</strong> the details below —
-          you only verify and correct. Text-based PDFs/DOCX work best; clear photos/scans of the passport bio page also work where supported.
+          you only verify and correct. Text-based PDFs/DOCX work best, and scanned passport/CV PDFs or photos are
+          also read automatically with built-in OCR (powered by the engine name shown under each file).
         </p>
         <div className="mt-3 grid gap-3 sm:grid-cols-3">
           {docs.map((d) => (

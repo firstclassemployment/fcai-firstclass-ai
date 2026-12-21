@@ -4,6 +4,7 @@ import { ok, fail, handleError, jsonBody, guard } from "@/lib/api";
 import { audit, maskPassport, sha256Hex } from "@/lib/auth";
 import { randomToken } from "@/lib/interview-ref";
 import { hasPermission } from "@/lib/rbac";
+import { parseScheduledAt } from "@/lib/services/interview";
 const INCLUDE = {
   applicant: true, employer: true, country: true, job: { include: { occupation: true } }, visaCategory: true,
   assignedStaff: { select: { id: true, fullName: true, email: true } },
@@ -28,7 +29,7 @@ export async function PUT(req: Request, ctx: { params: { id: string } }) {
     if (b.staffRemarks !== undefined) data.staffRemarks = String(b.staffRemarks);
     if (b.result !== undefined) data.result = String(b.result);
     if (b.assignedStaffId !== undefined) data.assignedStaffId = b.assignedStaffId || null;
-    if (b.scheduledAt) data.scheduledAt = new Date(b.scheduledAt);
+    if (b.scheduledAt !== undefined) data.scheduledAt = b.scheduledAt ? parseScheduledAt(String(b.scheduledAt)) : null;
     if (b.regenerateLink) {
       const token = randomToken(24);
       data.tokenHash = sha256Hex(token);

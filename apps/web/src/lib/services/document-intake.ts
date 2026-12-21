@@ -1,6 +1,7 @@
 import { prisma } from "../prisma";
 import { storagePath } from "../storage";
 import { mkdir, writeFile, readFile, rm } from "fs/promises";
+import { existsSync } from "fs";
 import path from "path";
 import { aiChat, aiProviderName } from "../ai/provider";
 
@@ -12,10 +13,12 @@ import { aiChat, aiProviderName } from "../ai/provider";
  * to an applicant until creation succeeds, at which point they are moved
  * into the applicant's private document folder and registered as
  * ApplicantDocument rows. Extraction runs server-side at upload time:
- *  1. Text layer (PDF text via pdfjs, plain text, DOCX XML) — deterministic.
- *  2. Scanned/image PDFs and photos: the file is stored for staff verification;
- *     if a vision-capable provider is configured it is used, otherwise the
- *     result reports `needsReview` so staff fill fields manually.
+ *  1. Text layer (PDF text via pdfjs with geometry-aware column rebuild,
+ *     plain text, DOCX XML) — deterministic.
+ *  2. Scanned/image PDFs and photos: rendered server-side (pdfjs + canvas)
+ *     and OCR-read with tesseract.js (bundled eng model in ./tessdata);
+ *     passports get an extra thresholded MRZ-band pass. If OCR yields
+ *     nothing the result reports `needsReview` for manual entry.
  *  3. Patterns + MRZ (passport machine-readable zone) parsing for passports.
  *  4. The configured AI provider (aiChat) enriches structured fields from the
  *     extracted text when available; deterministic parsing always runs first
@@ -105,31 +108,311 @@ export async function discardIntake(draftId: string): Promise<void> {
 
 /* ---------------- text extraction ---------------- */
 
-async function extractPdfText(buf: Buffer): Promise<string> {
+async function loadPdfJs(): Promise<any> {
+  // pdfjs-dist legacy build works in Node without a DOM.
+  return import("pdfjs-dist/legacy/build/pdf.mjs").catch(() => import("pdfjs-dist"));
+}
+
+interface PdfFrag { str: string; x: number; y: number; w: number; h: number }
+interface PdfSegment { text: string; x0: number; x1: number; y: number; h: number }
+
+const collapseWs = (s: string) => s.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+
+/**
+ * Geometry-aware PDF text extraction. Naive content-stream order scrambles
+ * two-column CVs (all sidebar headings first, labels separated from values),
+ * so we also rebuild the page from fragment positions: visual lines sorted
+ * top-to-bottom/left-to-right, plus a column-major variant (full-width lines,
+ * then left column, then right column) when a clear gutter is detected.
+ * The largest-font line on page 1 is returned as a name hint (CV headers).
+ */
+async function extractPdfVariants(buf: Buffer): Promise<{ text: string; headerName?: string }> {
   try {
-    // pdfjs-dist legacy build works in Node without a DOM.
-    const pdfjs: any = await import("pdfjs-dist/legacy/build/pdf.mjs").catch(() => import("pdfjs-dist"));
-    const loadingTask = pdfjs.getDocument({ data: new Uint8Array(buf), disableFontFace: true, verbosity: 0 });
-    const doc = await loadingTask.promise;
-    const pages: string[] = [];
+    const pdfjs: any = await loadPdfJs();
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), disableFontFace: true, verbosity: 0 }).promise;
+    const columnPages: string[] = [];
+    const visualPages: string[] = [];
+    const streamPages: string[] = [];
+    let headerName: string | undefined;
     const maxPages = Math.min(doc.numPages || 0, 12);
     for (let p = 1; p <= maxPages; p++) {
       const page = await doc.getPage(p);
       const tc = await page.getTextContent();
-      let lastY: number | null = null;
-      let line = "";
-      const lines: string[] = [];
-      for (const item of tc.items || []) {
-        const y = Array.isArray(item.transform) ? item.transform[5] : null;
-        if (lastY !== null && y !== null && Math.abs(y - lastY) > 2) { lines.push(line); line = ""; }
-        line += (item.str || "") + (item.hasEOL ? "\n" : " ");
-        if (y !== null) lastY = y;
-        if (item.hasEOL) { lines.push(line); line = ""; }
+      const items: any[] = tc.items || [];
+      const vp1 = page.getViewport({ scale: 1 });
+      const pageW: number = vp1.width || 595;
+
+      // --- stream-order text (original behaviour, kept as a fallback variant) ---
+      {
+        let lastY: number | null = null;
+        let line = "";
+        const lines: string[] = [];
+        for (const item of items) {
+          const y = Array.isArray(item.transform) ? item.transform[5] : null;
+          if (lastY !== null && y !== null && Math.abs(y - lastY) > 2) { lines.push(line); line = ""; }
+          line += (item.str || "") + (item.hasEOL ? "\n" : " ");
+          if (y !== null) lastY = y;
+          if (item.hasEOL) { lines.push(line); line = ""; }
+        }
+        if (line.trim()) lines.push(line);
+        streamPages.push(lines.join("\n"));
       }
-      if (line.trim()) lines.push(line);
-      pages.push(lines.join("\n"));
+
+      // --- geometry fragments ---
+      const frags: PdfFrag[] = [];
+      for (const item of items) {
+        const str = String(item.str || "");
+        if (!str.trim() || !Array.isArray(item.transform)) continue;
+        const h = Number(item.height) || Math.abs(Number(item.transform[3])) || 10;
+        let w = Number(item.width) || 0;
+        if (!w) w = str.length * h * 0.55;
+        frags.push({ str, x: Number(item.transform[4]) || 0, y: Number(item.transform[5]) || 0, w, h });
+      }
+      if (!frags.length) { columnPages.push(""); visualPages.push(""); continue; }
+
+      // visual lines: cluster by y (pdf origin is bottom-left, so larger y = higher)
+      const sorted = [...frags].sort((a, b) => (b.y - a.y) || (a.x - b.x));
+      const rawLines: PdfFrag[][] = [];
+      for (const f of sorted) {
+        const cur = rawLines[rawLines.length - 1];
+        const tol = Math.max(2, f.h * 0.45);
+        if (cur && Math.abs(f.y - cur[0].y) <= tol) cur.push(f);
+        else rawLines.push([f]);
+      }
+      interface VLine { y: number; h: number; segments: PdfSegment[]; text: string }
+      const vlines: VLine[] = rawLines.map((fr) => {
+        fr.sort((a, b) => a.x - b.x);
+        const segments: PdfSegment[] = [];
+        let seg: PdfFrag[] = [];
+        let prev: PdfFrag | null = null;
+        const flush = () => {
+          if (!seg.length) return;
+          let text = "";
+          let p0: PdfFrag | null = null;
+          for (const f of seg) {
+            if (p0 && text && !text.endsWith(" ") && !f.str.startsWith(" ") && f.x - (p0.x + p0.w) > 1) text += " ";
+            text += f.str;
+            p0 = f;
+          }
+          const x0 = seg[0].x;
+          const x1 = Math.max(...seg.map((f) => f.x + f.w));
+          segments.push({ text: text.trim(), x0, x1, y: fr[0].y, h: Math.max(...seg.map((f) => f.h)) });
+          seg = [];
+        };
+        for (const f of fr) {
+          if (prev && f.x - (prev.x + prev.w) > 26) flush();
+          seg.push(f);
+          prev = f;
+        }
+        flush();
+        return { y: fr[0].y, h: Math.max(...fr.map((f) => f.h)), segments, text: segments.map((s) => s.text).filter(Boolean).join("  ") };
+      }).filter((l) => l.text);
+
+      visualPages.push(vlines.map((l) => l.text).join("\n"));
+
+      // header name hint: largest-font line on page 1
+      if (p === 1 && vlines.length) {
+        const heights = vlines.map((l) => l.h).sort((a, b) => a - b);
+        const median = heights[Math.floor(heights.length / 2)] || 0;
+        const biggest = [...vlines].sort((a, b) => b.h - a.h)[0];
+        if (biggest && median > 0 && biggest.h >= median * 1.4) {
+          const cand = biggest.text.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ\s.'-]/g, " ").replace(/\s+/g, " ").trim();
+          const words = cand.split(" ").filter(Boolean);
+          if (words.length >= 2 && words.length <= 5 && cand.length >= 5) headerName = cand;
+        }
+      }
+
+      // --- gutter / column detection ---
+      const allSegs = vlines.flatMap((l) => l.segments);
+      let gutter: number | null = null;
+      if (allSegs.length >= 8) {
+        const starts = Array.from(new Set(allSegs.map((s) => Math.round(s.x0)))).sort((a, b) => a - b);
+        let bestGap = 50;
+        for (let i = 0; i < starts.length - 1; i++) {
+          const lo = starts[i];
+          const hi = starts[i + 1];
+          const gap = hi - lo;
+          if (gap <= bestGap || lo < pageW * 0.1 || lo > pageW * 0.55) continue;
+          const leftCount = allSegs.filter((s) => Math.round(s.x0) <= lo + 2).length;
+          const rightCount = allSegs.length - leftCount;
+          if (leftCount < allSegs.length * 0.18 || rightCount < allSegs.length * 0.18) continue;
+          bestGap = gap;
+          gutter = (lo + hi) / 2;
+        }
+      }
+      if (gutter === null) {
+        columnPages.push(vlines.map((l) => l.text).join("\n"));
+      } else {
+        const g = gutter;
+        const fullLines: string[] = [];
+        const leftLines: string[] = [];
+        const rightLines: string[] = [];
+        for (const l of vlines) {
+          const leftSegs = l.segments.filter((s) => s.x0 < g && s.x1 - s.x0 <= pageW * 0.62);
+          const rightSegs = l.segments.filter((s) => s.x0 >= g);
+          const fullSegs = l.segments.filter((s) => s.x0 < g && s.x1 - s.x0 > pageW * 0.62);
+          for (const s of fullSegs) fullLines.push(s.text);
+          const lt = leftSegs.map((s) => s.text).filter(Boolean).join("  ");
+          if (lt) leftLines.push(lt);
+          const rt = rightSegs.map((s) => s.text).filter(Boolean).join("  ");
+          if (rt) rightLines.push(rt);
+        }
+        columnPages.push([...fullLines, ...leftLines, ...rightLines].join("\n"));
+      }
     }
-    return pages.join("\n\n").replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+    const columnText = collapseWs(columnPages.join("\n\n"));
+    const visualText = collapseWs(visualPages.join("\n\n"));
+    const streamText = collapseWs(streamPages.join("\n\n"));
+    const parts = [columnText];
+    if (visualText && visualText !== columnText) parts.push(visualText);
+    if (streamText && streamText !== columnText && streamText !== visualText) parts.push(streamText);
+    return { text: parts.join("\n\n"), headerName };
+  } catch {
+    return { text: "" };
+  }
+}
+
+/* ---------------- OCR for scanned files (no text layer) ---------------- */
+
+function findTessdataDir(): string | undefined {
+  const candidates = [
+    process.env.FCAI_TESSDATA_PATH,
+    path.join(process.cwd(), "tessdata"),
+    path.join(process.cwd(), "apps", "web", "tessdata"),
+    path.join(__dirname, "tessdata"),
+    path.join(__dirname, "..", "tessdata"),
+    path.join(__dirname, "..", "..", "..", "tessdata"),
+  ].filter(Boolean) as string[];
+  for (const c of candidates) {
+    try { if (existsSync(path.join(c, "eng.traineddata.gz"))) return c; } catch { /* keep looking */ }
+  }
+  return undefined;
+}
+
+// OCR jobs run strictly one at a time: each tesseract worker is heavy and
+// uploads are rare, so serialising avoids exhausting shared-host memory.
+let ocrChain: Promise<any> = Promise.resolve();
+async function ocrBatch(jobs: { buf: Buffer; psm?: string }[]): Promise<string[]> {
+  const run = async (): Promise<string[]> => {
+    const T: any = await import("tesseract.js").catch(() => null);
+    if (!T?.createWorker) return jobs.map(() => "");
+    const dir = findTessdataDir();
+    let worker: any;
+    try {
+      worker = await T.createWorker("eng", 1, dir ? { langPath: dir, cacheMethod: "readOnly" } : {});
+      const out: string[] = [];
+      for (const j of jobs) {
+        try {
+          const r = await worker.recognize(j.buf, j.psm ? { psm: j.psm } : undefined);
+          out.push(r?.data?.text || "");
+        } catch { out.push(""); }
+      }
+      return out;
+    } catch {
+      return jobs.map(() => "");
+    } finally {
+      try { await worker?.terminate(); } catch { /* already gone */ }
+    }
+  };
+  const result = ocrChain.then(run, run);
+  ocrChain = result.then(() => null, () => null);
+  return result;
+}
+
+async function renderPdfPagesToPng(buf: Buffer, maxPages = 3): Promise<Buffer[]> {
+  try {
+    const pdfjs: any = await loadPdfJs();
+    const napi: any = await import("@napi-rs/canvas").catch(() => null);
+    if (!napi?.createCanvas) return [];
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), disableFontFace: true, verbosity: 0 }).promise;
+    const out: Buffer[] = [];
+    const n = Math.min(doc.numPages || 0, maxPages);
+    for (let p = 1; p <= n; p++) {
+      const page = await doc.getPage(p);
+      const vp1 = page.getViewport({ scale: 1 });
+      const scale = Math.min(3, Math.max(1.3, 1800 / Math.max(1, vp1.width || 595)));
+      const vp = page.getViewport({ scale });
+      const canvas = napi.createCanvas(Math.floor(vp.width), Math.floor(vp.height));
+      const ctx = canvas.getContext("2d");
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      out.push(canvas.toBuffer("image/png"));
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+async function imageBufferToPng(buf: Buffer, maxW = 2000): Promise<Buffer | null> {
+  try {
+    const napi: any = await import("@napi-rs/canvas").catch(() => null);
+    if (!napi?.createCanvas || !napi?.loadImage) return null;
+    const img = await napi.loadImage(buf);
+    const scale = img.width > maxW ? maxW / img.width : 1;
+    const w = Math.max(1, Math.round(img.width * scale));
+    const h = Math.max(1, Math.round(img.height * scale));
+    const canvas = napi.createCanvas(w, h);
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0, w, h);
+    return canvas.toBuffer("image/png");
+  } catch {
+    return null;
+  }
+}
+
+/** Crop a horizontal band (fractions of height) and binarise it — this drops the
+ *  pale ghost portrait/watermark that otherwise garbles passport MRZ OCR. */
+async function thresholdCropPng(pngBuf: Buffer, y0Frac: number, y1Frac: number, threshold = 170): Promise<Buffer | null> {
+  try {
+    const napi: any = await import("@napi-rs/canvas").catch(() => null);
+    if (!napi?.createCanvas || !napi?.loadImage) return null;
+    const img = await napi.loadImage(pngBuf);
+    const sy = Math.round(img.height * y0Frac);
+    const sh = Math.max(1, Math.round(img.height * (y1Frac - y0Frac)));
+    const canvas = napi.createCanvas(img.width, sh);
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, sy, img.width, sh, 0, 0, img.width, sh);
+    const id = ctx.getImageData(0, 0, img.width, sh);
+    const d = id.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+      const v = lum < threshold ? 0 : 255;
+      d[i] = v; d[i + 1] = v; d[i + 2] = v; d[i + 3] = 255;
+    }
+    ctx.putImageData(id, 0, 0);
+    return canvas.toBuffer("image/png");
+  } catch {
+    return null;
+  }
+}
+
+/** OCR a scanned PDF/image. For passports an extra thresholded bottom-band pass
+ *  (the MRZ zone) is appended — it reads the machine-readable lines far more
+ *  reliably than whole-page OCR alone. */
+async function ocrScannedDocument(fileName: string, buf: Buffer, mimeType: string, passport: boolean): Promise<string> {
+  try {
+    const name = fileName.toLowerCase();
+    const isPdf = name.endsWith(".pdf") || mimeType.includes("pdf");
+    const jobs: { buf: Buffer; psm?: string }[] = [];
+    if (isPdf) {
+      const pages = await renderPdfPagesToPng(buf, 3);
+      if (!pages.length) return "";
+      for (const pg of pages) jobs.push({ buf: pg });
+      if (passport) {
+        const crop = await thresholdCropPng(pages[0], 0.78, 0.995);
+        if (crop) jobs.push({ buf: crop, psm: "6" });
+      }
+    } else {
+      const png = await imageBufferToPng(buf);
+      if (!png) return "";
+      jobs.push({ buf: png });
+      if (passport) {
+        const crop = await thresholdCropPng(png, 0.74, 0.995);
+        if (crop) jobs.push({ buf: crop, psm: "6" });
+      }
+    }
+    const texts = await ocrBatch(jobs);
+    return texts.join("\n").trim();
   } catch {
     return "";
   }
@@ -151,13 +434,27 @@ async function extractDocxText(buf: Buffer): Promise<string> {
   }
 }
 
-export async function extractDocumentText(fileName: string, buf: Buffer, mimeType = ""): Promise<string> {
+interface DetailedText { text: string; headerName?: string; viaOcr: boolean }
+
+async function extractTextDetailed(fileName: string, buf: Buffer, mimeType = "", passport = false): Promise<DetailedText> {
   const name = fileName.toLowerCase();
-  if (name.endsWith(".pdf") || mimeType.includes("pdf")) return extractPdfText(buf);
-  if (name.endsWith(".docx")) return extractDocxText(buf);
-  if (name.endsWith(".txt") || mimeType.startsWith("text/")) return buf.toString("utf8").trim();
-  // Images / scanned PDFs without a text layer: no embedded text.
-  return "";
+  if (name.endsWith(".pdf") || mimeType.includes("pdf")) {
+    const det = await extractPdfVariants(buf);
+    if (det.text.trim().length >= 40) return { text: det.text, headerName: det.headerName, viaOcr: false };
+    const ocr = await ocrScannedDocument(fileName, buf, mimeType, passport).catch(() => "");
+    return { text: ocr, viaOcr: !!ocr.trim() };
+  }
+  if (name.endsWith(".docx")) return { text: await extractDocxText(buf), viaOcr: false };
+  if (name.endsWith(".txt") || mimeType.startsWith("text/")) return { text: buf.toString("utf8").trim(), viaOcr: false };
+  if (/\.(png|jpe?g|webp|gif|bmp|tiff?)$/.test(name) || mimeType.startsWith("image/")) {
+    const ocr = await ocrScannedDocument(fileName, buf, mimeType, passport).catch(() => "");
+    return { text: ocr, viaOcr: !!ocr.trim() };
+  }
+  return { text: "", viaOcr: false };
+}
+
+export async function extractDocumentText(fileName: string, buf: Buffer, mimeType = "", opts?: { passport?: boolean }): Promise<string> {
+  return (await extractTextDetailed(fileName, buf, mimeType, !!opts?.passport)).text;
 }
 
 /* ---------------- deterministic parsing ---------------- */
@@ -193,61 +490,112 @@ function normalizeDate(raw: string): string | undefined {
   return undefined;
 }
 
-function parseMrz(text: string): Partial<ExtractedFields> {
+/**
+ * TD3 MRZ parsing, anchored on line 2 (the structured line). OCR of scanned
+ * passports often drops the leading "P" of line 1 or inserts spaces, so
+ * instead of assuming fixed offsets from the line start we locate the
+ * country code inside line 2 via its digit pattern, then use that same code
+ * to find where the surname starts in line 1. Spaces are stripped first.
+ */
+function parseMrz(text: string): { fields: Partial<ExtractedFields>; truncated: boolean } {
   const out: Partial<ExtractedFields> = {};
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  // Find a real TD3 two-line MRZ pair. A loose alphanumeric filter also matches
-  // ordinary all-caps document headings, so require the document-type prefix,
-  // the name separator on line 1 and the structured fields/check digits on line 2.
-  let l1 = "";
-  let l2 = "";
-  for (let i = 0; i < lines.length - 1; i++) {
-    const a = lines[i].replace(/\s/g, "").toUpperCase();
-    const b = lines[i + 1].replace(/\s/g, "").toUpperCase();
-    if (
-      /^P[A-Z<][A-Z]{3}/.test(a) &&
-      a.includes("<<") &&
-      a.length >= 30 &&
-      b.length >= 30 &&
-      /^[A-Z0-9<]{9}[0-9<][A-Z0-9<]{3}\d{6}[0-9<][MF<]\d{6}/.test(b)
-    ) {
-      l1 = a;
-      l2 = b;
-      break;
-    }
+  const lines = text.split(/\r?\n/)
+    .map((l) => l.toUpperCase().replace(/«/g, "<").replace(/[\s|]/g, ""))
+    .filter((l) => l.length >= 20);
+
+  // --- line 2: <docNo up to 9><check><COUNTRY><YYMMDD><check><M/F><YYMMDD>... ---
+  let l2Idx = -1;
+  let country = "";
+  let docNoRaw = "";
+  let dobRaw = "";
+  let expRaw = "";
+  let sexRaw = "";
+  const l2Re = /([A-Z0-9<]{7,10})([A-Z]{3})([0-9OQILSZGTBA]{6})[0-9<]([MF<])([0-9OQILSZGTBA]{6})/;
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(l2Re);
+    if (!m) continue;
+    const dobD = digitFix(m[3]);
+    const expD = digitFix(m[5]);
+    const mm = parseInt(dobD.slice(2, 4), 10);
+    const dd = parseInt(dobD.slice(4, 6), 10);
+    const emm = parseInt(expD.slice(2, 4), 10);
+    if (!(mm >= 1 && mm <= 12 && dd >= 1 && dd <= 31 && emm >= 1 && emm <= 12)) continue;
+    // The token before the country must look like a document number + check digit.
+    if (!/[0-9]/.test(m[1])) continue;
+    l2Idx = i;
+    docNoRaw = m[1].replace(/</g, "");
+    country = m[2];
+    dobRaw = dobD;
+    expRaw = expD;
+    sexRaw = m[4];
+    break;
   }
-  if (!l1 || !l2) return out;
-  // TD3 passport: P<type<COUNTRY  surname<<given...
-  const countryMatch = l1.match(/^P[A-Z<]([A-Z]{3})/);
-  if (countryMatch) out.passportCountry = countryMatch[1];
-  const names = l1.slice(5).split("<<").map((s) => s.replace(/</g, " ").trim()).filter(Boolean);
-  if (names.length) {
-    const surname = names[0];
-    const given = names.slice(1).join(" ");
-    out.fullName = (surname + (given ? " " + given : "")).trim();
-  }
-  // L2: passport number (9) + check, nationality (3), DOB YYMMDD + check, sex, expiry YYMMDD + check
-  const docNo = (l2.slice(0, 9) || "").replace(/</g, "").trim();
-  if (docNo) out.passportNumber = docNo;
-  const dob = l2.slice(13, 19);
-  const exp = l2.slice(21, 27);
-  const sex = l2[20];
-  const dobIso = normalizeDate(dob);
+  if (l2Idx < 0) return { fields: out, truncated: false };
+
+  if (country) out.passportCountry = country;
+  // docNoRaw is 9 chars + check digit (10) in clean MRZ; tolerate a dropped char.
+  const docNo = docNoRaw.length >= 10 ? docNoRaw.slice(0, 9) : docNoRaw.slice(0, Math.max(0, docNoRaw.length - 1));
+  if (/^[A-Z0-9]{6,12}$/.test(docNo)) out.passportNumber = docNo;
+  const dobIso = normalizeDate(dobRaw);
   if (dobIso) {
-    const y = parseInt(dobIso.slice(0, 4), 10);
-    // MRZ DOB years are 19YY for adults in practice when YY > current-biased threshold.
-    out.dateOfBirth = y >= 2000 && parseInt(dob.slice(0, 2), 10) > 30 ? `19${dob.slice(0, 2)}-${dobIso.slice(5)}` : dobIso;
+    const yy = parseInt(dobRaw.slice(0, 2), 10);
+    out.dateOfBirth = yy > 35 ? `19${dobRaw.slice(0, 2)}-${dobIso.slice(5)}` : dobIso;
   }
-  const expIso = normalizeDate(exp);
+  const expIso = normalizeDate(expRaw);
   if (expIso) out.passportExpiryDate = expIso;
-  if (sex === "M") out.gender = "Male";
-  else if (sex === "F") out.gender = "Female";
-  const nationality = l2.slice(10, 13).replace(/</g, "").trim();
-  if (nationality && nationality !== out.passportCountry) out.nationality = nationality;
-  return out;
+  if (sexRaw === "M") out.gender = "Male";
+  else if (sexRaw === "F") out.gender = "Female";
+
+  // --- line 1: P<type><COUNTRY><surname words with < separators><<given names> ---
+  // OCR text may contain the MRZ twice (whole-page pass + thresholded MRZ-band
+  // pass); score every candidate and keep the cleanest line.
+  let l1 = "";
+  let bestScore = -1;
+  for (let i = 0; i < lines.length; i++) {
+    const cand = lines[i];
+    if (!cand.includes("<<") || cand.length < 30) continue;
+    let score = 0;
+    if (/^P[A-Z<]/.test(cand)) score += 40;
+    const prefix = cand.split("<")[0];
+    const at = country ? prefix.indexOf(country) : -1;
+    if (at === 2) score += 25;
+    else if (at === 1) score += 10;
+    else if (at === 3) score += 5;
+    if (cand.length >= 42) score += 10;
+    if (/^[A-Z0-9<]+$/.test(cand)) score += 10;
+    score -= Math.abs(i - (l2Idx - 1));
+    if (score > bestScore) { bestScore = score; l1 = cand; }
+  }
+  let truncated = false;
+  if (l1) {
+    const [surnameSeg, givenSeg = ""] = l1.split("<<");
+    // The P/type/country prefix is glued to the first surname token(s) —
+    // strip everything up to and including the country code (known from
+    // line 2), wherever it sits in the segment.
+    let surnameWords = surnameSeg.split("<").filter(Boolean);
+    const cIdx = country ? surnameSeg.indexOf(country) : -1;
+    if (cIdx >= 0) {
+      surnameWords = surnameSeg.slice(cIdx + 3).split("<").filter(Boolean);
+    } else if (surnameWords.length) {
+      let first = surnameWords[0];
+      if (first.startsWith("P") && first.length > 5) first = first.slice(5);
+      else if (first.length > 4) first = first.slice(4);
+      surnameWords[0] = first;
+    }
+    const givenWords = givenSeg.split("<").filter(Boolean);
+    // A 44-char line whose last given-name token is a single letter was cut
+    // off mid-word by the MRZ length limit — drop that stray initial.
+    truncated = l1.length >= 42;
+    if (truncated && givenWords.length && givenWords[givenWords.length - 1].length === 1) givenWords.pop();
+    const surname = surnameWords.filter(Boolean).join(" ");
+    const given = givenWords.join(" ");
+    const fullName = cleanName([surname, given].filter(Boolean).join(" "));
+    if (fullName) out.fullName = fullName;
+  }
+  return { fields: out, truncated };
 }
 
-function labelled(text: string, labels: string[]): string | undefined {
+function labelled(text: string, labels: string[], opts?: { fuzzy?: boolean }): string | undefined {
   const lines = text.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -262,7 +610,25 @@ function labelled(text: string, labels: string[]): string | undefined {
       }
     }
   }
+  if (opts?.fuzzy === false) return undefined;
+  // Fallback: label appears mid-line (OCR lines often carry leading script
+  // glyphs / the previous field before the label, and two-column rows put
+  // label+value on one visual line). Take what follows the label.
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    for (const label of labels) {
+      const re = new RegExp(`${label}\\s*[:\\-]?\\s+(\\S.{0,90})$`, "i");
+      const m = line.match(re);
+      if (m && m[1].trim() && !/^(date|sex|gender)\s*[-:]/i.test(m[1].trim())) return m[1].trim();
+    }
+  }
   return undefined;
+}
+
+/** Map common OCR digit confusions back to digits (for MRZ numeric zones). */
+function digitFix(s: string): string {
+  const map: Record<string, string> = { O: "0", Q: "0", I: "1", L: "1", "|": "1", Z: "2", S: "5", G: "6", B: "8", T: "7", A: "4" };
+  return s.toUpperCase().split("").map((c) => (/[0-9]/.test(c) ? c : map[c] ?? c)).join("");
 }
 
 function findEmail(text: string): string | undefined {
@@ -271,7 +637,8 @@ function findEmail(text: string): string | undefined {
 }
 
 function findPhone(text: string): string | undefined {
-  const m = text.match(/(?:\+?94[^0-9A-Za-z]{0,3}|0)?7\d([\s\-]?\d){8}/);
+  // Sri Lankan mobile: optional +94/0 trunk, then 9 subscriber digits starting 7.
+  const m = text.match(/(?:\+?94[^0-9A-Za-z]{0,3}|0)?7([\s\-]?\d){8}/);
   if (!m) return undefined;
   const digits = m[0].replace(/[^\d]/g, "");
   const nine = normalizeLocalMobile(digits);
@@ -285,13 +652,34 @@ function normalizeLocalMobile(digits: string): string | null {
   return /^7\d{8}$/.test(d) ? d : null;
 }
 
-function sectionAfter(text: string, headingLabels: string[], maxChars = 1200): string | undefined {
+const CV_HEADINGS = [
+  "CURRICULUM VITAE", "RESUME", "CV", "ABOUT ME", "PROFILE", "OBJECTIVE", "SUMMARY",
+  "CONTACT", "PERSONAL INFORMATION", "PERSONAL DETAILS",
+  "SOFT SKILLS", "SOFTWARE SKILLS", "TECHNICAL SKILLS", "KEY SKILLS", "SKILLS", "COMPETENCIES", "CORE COMPETENCIES",
+  "LANGUAGE SKILLS", "LANGUAGES",
+  "EDUCATION", "QUALIFICATIONS", "ACADEMIC QUALIFICATIONS", "CERTIFICATES", "PROFESSIONAL DEVELOPMENT", "TRAINING",
+  "WORK EXPERIENCE", "PROFESSIONAL EXPERIENCE", "EMPLOYMENT HISTORY", "WORK HISTORY", "EXPERIENCE", "CAREER HISTORY",
+  "PREVIOUS EMPLOYMENT", "CURRENT EMPLOYMENT", "PRESENT EMPLOYMENT",
+  "REFERENCES", "INTERESTS", "HOBBIES",
+];
+
+function headingOf(line: string): string | null {
+  const t = line.trim().replace(/:\s*$/, "").replace(/\s+/g, " ");
+  if (!t || t.length > 42) return null;
+  const u = t.toUpperCase();
+  return CV_HEADINGS.includes(u) ? u : null;
+}
+
+/** Collect the body under an exact CV heading, stopping at the next heading. */
+function collectSection(text: string, headings: string[], maxChars = 1200): string | undefined {
   const lines = text.split(/\r?\n/);
+  const wanted = headings.map((h) => h.toUpperCase());
   for (let i = 0; i < lines.length; i++) {
-    if (headingLabels.some((h) => new RegExp(h, "i").test(lines[i]))) {
+    const h = headingOf(lines[i]);
+    if (h && wanted.includes(h)) {
       const body: string[] = [];
       for (let j = i + 1; j < lines.length && body.join("\n").length < maxChars; j++) {
-        if (/^(CURRICULUM VITAE|RESUME|OBJECTIVE|PROFILE|CONTACT|PERSONAL|EDUCATION)\s*:?$/i.test(lines[j].trim())) break;
+        if (headingOf(lines[j])) break;
         if (lines[j].trim()) body.push(lines[j].trim());
       }
       const joined = body.join("\n").trim();
@@ -301,6 +689,17 @@ function sectionAfter(text: string, headingLabels: string[], maxChars = 1200): s
   return undefined;
 }
 
+function collectSections(text: string, headings: string[], maxChars = 1200): string | undefined {
+  const parts: string[] = [];
+  for (const h of headings) {
+    const s = collectSection(text, [h], maxChars);
+    if (s && !parts.includes(s)) parts.push(s);
+  }
+  if (!parts.length) return undefined;
+  const merged = Array.from(new Set(parts.join("\n").split(/\r?\n/).map((l) => l.trim()).filter(Boolean))).join("\n");
+  return merged.slice(0, maxChars * parts.length) || undefined;
+}
+
 function cleanName(raw: string): string {
   return raw.replace(/[<>]/g, " ").replace(/\s+/g, " ").replace(/[^A-Za-zÀ-ÖØ-öø-ÿ'’.\- ]/g, "").trim().slice(0, 80);
 }
@@ -308,17 +707,21 @@ function cleanName(raw: string): string {
 export function parsePassportText(text: string): Partial<ExtractedFields> {
   const f: Partial<ExtractedFields> = {};
   const mrz = parseMrz(text);
-  Object.assign(f, mrz);
-  // Printed surname/given-name fields: passport identity fields always win
-  // over a loose MRZ/heading match when they are present.
-  const surname = labelled(text, ["Surname", "Family Name", "Last Name"]);
-  const givenNames = labelled(text, ["Given Names?", "First Name", "Middle Name", "Other Names?"]);
-  if (surname || givenNames) {
-    const printedName = cleanName([surname, givenNames].filter(Boolean).join(" "));
-    if (printedName) f.fullName = printedName;
-  } else if (!f.fullName) {
-    const v = labelled(text, ["Full Name", "Name", "Holder['’]?s Name", "Name of Holder"]);
-    if (v) f.fullName = cleanName(v);
+  Object.assign(f, mrz.fields);
+  // Printed surname/given-name fields are used only when no MRZ name was
+  // found: on scanned documents the MRZ lines OCR far more reliably than the
+  // printed zone (ghost portrait/watermark garbles printed names), and on
+  // text-layer PDFs both agree.
+  if (!f.fullName) {
+    const surname = labelled(text, ["Surname", "Sumame", "Family Name", "Last Name"]);
+    const givenNames = labelled(text, ["Given Names?", "First Name", "Middle Name", "Other Names?", "Other Name"]);
+    if (surname || givenNames) {
+      const printedName = cleanName([surname, givenNames].filter(Boolean).join(" "));
+      if (printedName) f.fullName = printedName;
+    } else {
+      const v = labelled(text, ["Full Name", "Name", "Holder['’]?s Name", "Name of Holder"]);
+      if (v) f.fullName = cleanName(v);
+    }
   }
   const labelledPassportNo = labelled(text, ["Passport No\\.? ", "Passport Number", "Document No\\.? ", "Passport #"]);
   const loosePassportNo = text.match(/\b[A-Z]{1,2}\d{7,8}\b/)?.[0] || "";
@@ -354,44 +757,122 @@ export function parsePassportText(text: string): Partial<ExtractedFields> {
     const iso = v ? normalizeDate(v) : undefined;
     if (iso) f.passportExpiryDate = iso;
   }
+  // Fallback for OCR text where the small printed labels were garbled: use
+  // the dd/mm/yyyy (or dd-mm-yyyy) dates present. Passports are typically
+  // issued exactly 10 years before expiry, which pins the pair down.
+  if (!f.passportIssueDate || !f.passportExpiryDate) {
+    const found = Array.from(new Set((text.match(/\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{4}/g) || [])
+      .map((d) => normalizeDate(d)).filter(Boolean) as string[])).sort();
+    const tenYearsBefore = (iso: string) => `${String(parseInt(iso.slice(0, 4), 10) - 10)}${iso.slice(4)}`;
+    if (!f.passportExpiryDate && found.length >= 2) {
+      const latest = found[found.length - 1];
+      if (found.some((d) => d === tenYearsBefore(latest))) f.passportExpiryDate = latest;
+    }
+    if (!f.passportIssueDate && f.passportExpiryDate) {
+      const want = tenYearsBefore(f.passportExpiryDate);
+      if (found.includes(want)) f.passportIssueDate = want;
+    }
+    if (!f.passportIssueDate && f.passportExpiryDate && found.length >= 3) {
+      // Issue is the latest remaining date before expiry that is not the DOB.
+      const expiry: string = f.passportExpiryDate;
+      const cands = found.filter((d) => d < expiry && d !== f.dateOfBirth);
+      if (cands.length) f.passportIssueDate = cands[cands.length - 1];
+    }
+  }
   return f;
 }
 
-export function parseCvText(text: string): Partial<ExtractedFields> {
+export function parseCvText(text: string, headerName?: string): Partial<ExtractedFields> {
   const f: Partial<ExtractedFields> = {};
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  // Name: first plausible title-cased line near the top (skip CV/Resume headings).
-  for (const line of lines.slice(0, 8)) {
-    if (/^(curriculum vitae|resume|cv)\b/i.test(line)) continue;
-    if (/^[A-Z][A-Za-zÀ-ÖØ-öø-ÿ'.\-]+(?:\s+[A-Z][A-Za-zÀ-ÖØ-öø-ÿ'.\-]+){1,4}$/.test(line) && line.length >= 5) { f.fullName = cleanName(line); break; }
+  // Name: the largest-font header line (passed from PDF geometry) wins;
+  // otherwise prefer an ALL-CAPS 2-4 word line that is not a section heading,
+  // then the old near-the-top title-case heuristic.
+  if (headerName) {
+    const n = cleanName(headerName);
+    if (n.split(" ").length >= 2) f.fullName = n;
   }
-  const labelledName = labelled(text, ["Full Name", "Name", "Applicant Name"]);
-  if (labelledName) f.fullName = cleanName(labelledName);
-  const email = labelled(text, ["Email", "E-mail"]) || findEmail(text);
-  if (email && /@/.test(email)) f.email = email;
-  const phone = labelled(text, ["Mobile", "Phone", "Telephone", "Contact No\\.? ", "WhatsApp"]) || findPhone(text);
+  if (!f.fullName) {
+    for (const line of lines) {
+      if (headingOf(line)) continue;
+      if (/^[A-Z][A-Z'.\-]+(?:\s+[A-Z][A-Z'.\-]+){1,3}$/.test(line) && line.length >= 5) { f.fullName = cleanName(line); break; }
+    }
+  }
+  if (!f.fullName) {
+    for (const line of lines.slice(0, 8)) {
+      if (headingOf(line) || /^(curriculum vitae|resume|cv)\b/i.test(line)) continue;
+      if (/^[A-Z][A-Za-zÀ-ÖØ-öø-ÿ'.\-]+(?:\s+[A-Z][A-Za-zÀ-ÖØ-öø-ÿ'.\-]+){1,4}$/.test(line) && line.length >= 5) { f.fullName = cleanName(line); break; }
+    }
+  }
+  if (!f.fullName) {
+    const labelledName = labelled(text, ["Full Name", "Applicant Name"]);
+    if (labelledName) f.fullName = cleanName(labelledName);
+  }
+  const labelledEmail = labelled(text, ["Email", "E-mail"], { fuzzy: false });
+  const email = (labelledEmail && /@/.test(labelledEmail) ? labelledEmail : undefined) || findEmail(text);
+  if (email && /@/.test(email)) f.email = email.split(/\s+/)[0];
+  const phone = labelled(text, ["Mobile", "Phone", "Telephone", "Contact No\\.? ", "WhatsApp"], { fuzzy: false }) || findPhone(text);
   if (phone) f.telephone = phone;
-  const address = labelled(text, ["Address", "Residential Address", "Home Address"]);
-  if (address) f.address = address.slice(0, 400);
-  const dobRaw = labelled(text, ["Date of Birth", "DOB"]);
+  let address = labelled(text, ["Address", "Residential Address", "Home Address"], { fuzzy: false });
+  if (!address) {
+    // Contact blocks often have no "Address" label (icon-only rows): the
+    // address is the line right after the email/phone row.
+    const emailIdx = lines.findIndex((l) => /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i.test(l));
+    const candIdx = emailIdx >= 0 ? emailIdx + 1 : lines.findIndex((l) => /(?:\+?94[\s\-]?|0)7\d/.test(l)) + 1;
+    const cand = candIdx > 0 ? lines[candIdx] : undefined;
+    if (cand && cand.length > 8 && cand.length < 120 && !headingOf(cand) && !/@/.test(cand) && /(,|\bMw\b|\bRoad\b|\bStreet\b|\bLane\b|\bAvenue\b|\bDrive\b|Sri Lanka)/i.test(cand)) address = cand;
+  }
+  if (address) f.address = address.replace(/^[•\-*]\s*/, "").slice(0, 400);
+  const dobRaw = labelled(text, ["Date of Birth", "DOB", "Born"]);
   const dobIso = dobRaw ? normalizeDate(dobRaw) : undefined;
   if (dobIso) f.dateOfBirth = dobIso;
   const genderRaw = labelled(text, ["Gender", "Sex"]);
   if (genderRaw) f.gender = /^f/i.test(genderRaw) ? "Female" : /^m/i.test(genderRaw) ? "Male" : genderRaw.slice(0, 20);
   const nat = labelled(text, ["Nationality"]);
   if (nat) f.nationality = nat.slice(0, 40);
-  const work = sectionAfter(text, ["WORK EXPERIENCE", "EMPLOYMENT HISTORY", "WORK HISTORY", "PROFESSIONAL EXPERIENCE", "EXPERIENCE"]);
+
+  // Job entries like "Cleaner Supervisor [2020 - To Date]" — many modern CVs
+  // list roles with date ranges and no "Work Experience" heading at all.
+  const entryRe = /\[?\d{4}\s*[-–—]\s*(\d{4}|To Date|Present|Current)\]?/i;
+  const entryIdxs = lines.map((l, i) => (entryRe.test(l) ? i : -1)).filter((i) => i >= 0);
+
+  const work = collectSection(text, ["WORK EXPERIENCE", "EMPLOYMENT HISTORY", "WORK HISTORY", "PROFESSIONAL EXPERIENCE", "EXPERIENCE", "CAREER HISTORY"], 2000);
   if (work) f.workExperience = work;
-  const skills = sectionAfter(text, ["SKILLS", "TECHNICAL SKILLS", "COMPETENCIES", "KEY SKILLS"], 800);
+  else if (entryIdxs.length) {
+    const body: string[] = [];
+    for (let j = entryIdxs[0]; j < lines.length && body.join("\n").length < 2000; j++) {
+      if (j > entryIdxs[0] && headingOf(lines[j])) break;
+      body.push(lines[j]);
+    }
+    const joined = body.join("\n").trim();
+    if (joined.length >= 20) f.workExperience = joined;
+  }
+  const skills = collectSections(text, ["SOFT SKILLS", "SOFTWARE SKILLS", "TECHNICAL SKILLS", "KEY SKILLS", "COMPETENCIES", "CORE COMPETENCIES", "SKILLS"], 800);
   if (skills) f.skills = skills;
-  const quals = sectionAfter(text, ["QUALIFICATIONS", "EDUCATION", "ACADEMIC QUALIFICATIONS", "CERTIFICATES"], 800);
+  const quals = collectSections(text, ["QUALIFICATIONS", "ACADEMIC QUALIFICATIONS", "EDUCATION", "CERTIFICATES", "PROFESSIONAL DEVELOPMENT", "TRAINING"], 800);
   if (quals) f.qualifications = quals;
-  const prev = sectionAfter(text, ["PREVIOUS EMPLOYMENT", "PREVIOUS EMPLOYER"], 400);
+  const prev = collectSection(text, ["PREVIOUS EMPLOYMENT"], 400);
   if (prev) f.previousEmployment = prev;
-  const curr = sectionAfter(text, ["CURRENT EMPLOYMENT", "CURRENT EMPLOYER", "PRESENT EMPLOYMENT"], 400);
+  const curr = collectSection(text, ["CURRENT EMPLOYMENT", "PRESENT EMPLOYMENT"], 400);
   if (curr) f.currentEmployment = curr;
-  const position = labelled(text, ["Position Applied For", "Applying Position", "Job Title", "Occupation", "Position"]);
+  const employerAfter = (idx: number): string | undefined => {
+    const next = (lines[idx + 1] || "").trim();
+    return next && next.length <= 140 && !headingOf(next) && !/^[•\-*]/.test(next) ? next : undefined;
+  };
+  if (!f.currentEmployment && entryIdxs.length) {
+    const e = employerAfter(entryIdxs[0]);
+    if (e) f.currentEmployment = e;
+  }
+  if (!f.previousEmployment && entryIdxs.length > 1) {
+    const e = employerAfter(entryIdxs[1]);
+    if (e) f.previousEmployment = e;
+  }
+  const position = labelled(text, ["Position Applied For", "Applying Position", "Job Title", "Occupation", "Position"], { fuzzy: false });
   if (position) f.applyingPosition = position.slice(0, 80);
+  else if (entryIdxs.length) {
+    const m = lines[entryIdxs[0]].match(/^(.+?)\s*[\[(]?\d{4}/);
+    if (m && m[1].trim().length >= 3) f.applyingPosition = m[1].trim().slice(0, 80);
+  }
   return f;
 }
 
@@ -456,13 +937,14 @@ async function aiExtract(text: string, type: IntakeType): Promise<Partial<Extrac
 
 export async function extractIntakeDocument(type: IntakeType, fileName: string, buf: Buffer, mimeType = ""): Promise<IntakeExtractResult> {
   const notes: string[] = [];
-  let text = "";
-  try { text = await extractDocumentText(fileName, buf, mimeType); } catch { text = ""; }
+  let detailed: DetailedText = { text: "", viaOcr: false };
+  try { detailed = await extractTextDetailed(fileName, buf, mimeType, type === "PASSPORT_BIO"); } catch { detailed = { text: "", viaOcr: false }; }
+  const text = detailed.text;
   const fields: ExtractedFields = {};
   const sources: Record<string, string> = {};
   let deterministic: Partial<ExtractedFields> = {};
   if (type === "PASSPORT_BIO") deterministic = parsePassportText(text);
-  else if (type === "CV") deterministic = parseCvText(text);
+  else if (type === "CV") deterministic = parseCvText(text, detailed.headerName);
   else deterministic = parseContractText(text);
 
   const sourceTag = type === "PASSPORT_BIO" ? "passport" : type === "CV" ? "cv" : "contract";
@@ -471,11 +953,11 @@ export async function extractIntakeDocument(type: IntakeType, fileName: string, 
   }
 
   if (!text.trim()) {
-    notes.push("No readable text layer was found in this file (scanned image/photo). It was stored securely — please fill the details manually, or upload a text-based PDF/DOCX for automatic recognition.");
+    notes.push("No readable text could be extracted from this file (scanned PDFs/photos are OCR-read automatically when possible). It was stored securely — please fill the details manually, or upload a clearer copy.");
     return { documentType: type, fileName, fields, sources, engine: "no-text-layer", needsReview: true, notes, textLength: 0 };
   }
 
-  let engine = `rules:${sourceTag}`;
+  let engine = detailed.viaOcr ? `ocr+rules:${sourceTag}` : `rules:${sourceTag}`;
   try {
     const ai = await aiExtract(text, type);
     const aiRecord = ai as Record<string, string | undefined>;

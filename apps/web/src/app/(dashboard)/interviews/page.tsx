@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useState, Suspense} from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { apiGet, apiPost, apiDelete, fmtDate, prettyStatus, attendanceInfo, type AttendanceKind } from "@/lib/client";
+import { apiGet, apiPost, apiDelete, fmtDate, fmtScheduled, prettyStatus, attendanceInfo, type AttendanceKind } from "@/lib/client";
 import { PageHeader, Card, Field, TextInput, SelectInput, FormError, EmptyState, Loading, SearchBar, btnPrimary, btnSecondary, btnDanger, Badge, ScoreBadge, AttendanceBadge, Alert, CopyButton } from "@/components/ui";
 import InviteDialog from "@/components/InviteDialog";
 
@@ -101,7 +101,7 @@ function InterviewsPage() {
                   <td className="px-4 py-3">{i.applicant?.fullName}<span className="block text-xs text-slate-400">{i.applicant?.applicantCode}</span></td>
                   <td className="px-4 py-3 text-slate-600">{i.employer?.companyName || "—"}<span className="block text-xs text-slate-400">{i.country?.name || ""} · {i.occupationName || i.job?.title || ""}</span></td>
                   <td className="px-4 py-3">{TYPES[i.type] || i.type}</td>
-                  <td className="px-4 py-3 text-slate-500">{fmtDate(i.scheduledAt)}</td>
+                  <td className="px-4 py-3 whitespace-nowrap text-slate-500">{fmtScheduled(i.scheduledAt)}</td>
                   <td className="px-4 py-3"><AttendanceBadge info={attendanceInfo(i)} /></td>
                   <td className="px-4 py-3"><Badge value={i.status} /></td>
                   <td className="px-4 py-3"><ScoreBadge score={i.overallScore} /></td>

@@ -19,6 +19,53 @@ export function fmtDateOnly(v?: string | null): string {
   const d = new Date(v);
   return isNaN(d.getTime()) ? String(v) : d.toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" });
 }
+
+/* ---- Sri Lanka time (Asia/Colombo, UTC+5:30, no DST) for interview scheduling ---- */
+export const SRI_LANKA_TZ = "Asia/Colombo";
+export interface SlWallParts { date: string; hour12: number; minute: number; ampm: "AM" | "PM"; hour24: number }
+
+export function slWallParts(when: Date = new Date()): SlWallParts {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: SRI_LANKA_TZ, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(when);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value || "";
+  const hour24 = parseInt(get("hour"), 10) % 24;
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return {
+    date: `${get("year")}-${get("month")}-${get("day")}`,
+    hour12,
+    minute: parseInt(get("minute"), 10) || 0,
+    ampm: hour24 < 12 ? "AM" : "PM",
+    hour24,
+  };
+}
+
+/** Convert a Sri Lanka wall-clock date + 12-hour time to a UTC ISO string. */
+export function slWallToIso(date: string, hour12: number, minute: number, ampm: "AM" | "PM"): string {
+  const [y, m, d] = date.split("-").map((n) => parseInt(n, 10));
+  const hour24 = ampm === "PM" ? (hour12 % 12) + 12 : hour12 % 12;
+  // Asia/Colombo is UTC+05:30 year-round.
+  return new Date(Date.UTC(y || 1970, (m || 1) - 1, d || 1, hour24, minute || 0) - (5 * 60 + 30) * 60000).toISOString();
+}
+
+/** "21 Dec 2026, 2:30 PM" in Sri Lanka time, 12-hour with AM/PM. */
+export function fmtScheduled(v?: string | null): string {
+  if (!v) return "—";
+  const d = new Date(v);
+  if (isNaN(d.getTime())) return String(v);
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: SRI_LANKA_TZ, day: "2-digit", month: "short", year: "numeric",
+    hour: "numeric", minute: "2-digit", hour12: true,
+  }).format(d);
+}
+
+export function fmtScheduledDate(v?: string | null): string {
+  if (!v) return "—";
+  const d = new Date(v);
+  if (isNaN(d.getTime())) return String(v);
+  return new Intl.DateTimeFormat("en-US", { timeZone: SRI_LANKA_TZ, day: "2-digit", month: "short", year: "numeric" }).format(d);
+}
 export const STATUS_STYLES: Record<string, string> = {
   ACTIVE: "bg-emerald-100 text-emerald-800", OPEN: "bg-emerald-100 text-emerald-800", COMPLETED: "bg-emerald-100 text-emerald-800", REVIEWED: "bg-violet-100 text-violet-800",
   PASS_RECOMMENDED: "bg-emerald-100 text-emerald-800", DEVELOPMENT_RECOMMENDED: "bg-amber-100 text-amber-800", BORDERLINE_REVIEW: "bg-orange-100 text-orange-800",

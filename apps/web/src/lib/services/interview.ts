@@ -4,6 +4,24 @@ import { sha256Hex } from "../auth";
 import { SARAH_DEFAULTS, sarahGreeting } from "../ai/sarah";
 import { getPinnedQuestionIds } from "./pinned-questions";
 
+/**
+ * Parse a scheduled-at value. Timezone-aware values (ISO with Z/offset) are
+ * used as-is; naive wall-clock values ("2026-12-21T14:30") are interpreted as
+ * Sri Lanka time (Asia/Colombo, UTC+5:30) — never the server's timezone, so
+ * times entered by Sri Lankan staff stay correct on any host.
+ */
+export function parseScheduledAt(value?: string | null): Date | undefined {
+  if (!value) return undefined;
+  const s = String(value).trim();
+  const naive = s.match(/^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/);
+  if (naive) {
+    const [, y, mo, d, h, mi, sec] = naive;
+    return new Date(Date.UTC(+y, +mo - 1, +d, +h, +mi, +(sec || 0)) - (5 * 60 + 30) * 60000);
+  }
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? undefined : d;
+}
+
 export interface CreateInterviewInput {
   applicantId: string; employerId?: string; countryId?: string; jobId?: string; visaCategoryId?: string;
   language?: string; type?: string; mode?: string; scheduledAt?: string; assignedStaffId?: string; createdById?: string;
@@ -153,7 +171,7 @@ export async function createInterview(input: CreateInterviewInput) {
       language: input.language || job?.interviewLanguage || "English",
       type: input.type || job?.interviewType || "EMBASSY_MOCK",
       mode: input.mode || (input.type === "PRACTICE" ? "PRACTICE" : "ASSESSMENT"),
-      scheduledAt: input.scheduledAt ? new Date(input.scheduledAt) : undefined,
+      scheduledAt: input.scheduledAt ? parseScheduledAt(input.scheduledAt) : undefined,
       status: "LINK_GENERATED",
       tokenHash: sha256Hex(token),
       tokenExpiresAt: new Date(Date.now() + ttlHours * 3600 * 1000),
