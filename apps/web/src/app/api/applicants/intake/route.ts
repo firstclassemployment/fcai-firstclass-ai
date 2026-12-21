@@ -40,6 +40,7 @@ export async function POST(req: Request) {
       needsReview: extracted.needsReview,
       notes: extracted.notes,
       textLength: extracted.textLength,
+      debug: extracted.debug,
     }, 201);
   } catch (e) { return handleError(e); }
 }

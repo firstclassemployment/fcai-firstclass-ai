@@ -66,7 +66,15 @@ export interface IntakeExtractResult {
   needsReview: boolean;
   notes: string[];
   textLength: number;
+  /** Stage diagnostics (runtime/library failures) for support debugging. */
+  debug?: string[];
 }
+
+// Temporary stage diagnostics surfaced in the intake API response so runtime
+// library failures (pdfjs/canvas/tesseract on the host) are visible without
+// server log access. Reset at the start of every extraction.
+let intakeDebug: string[] = [];
+function dbg(msg: string) { if (intakeDebug.length < 14) intakeDebug.push(msg); }
 
 const intakeDir = (draftId: string) => storagePath("intake", draftId);
 export const intakeFilePath = (draftId: string, fileName: string) => path.join(intakeDir(draftId), fileName);
@@ -267,7 +275,8 @@ async function extractPdfVariants(buf: Buffer): Promise<{ text: string; headerNa
     if (visualText && visualText !== columnText) parts.push(visualText);
     if (streamText && streamText !== columnText && streamText !== visualText) parts.push(streamText);
     return { text: parts.join("\n\n"), headerName };
-  } catch {
+  } catch (e: any) {
+    dbg(`pdfText: ${(e as Error)?.message || String(e)}`.slice(0, 220));
     return { text: "" };
   }
 }
@@ -294,21 +303,26 @@ function findTessdataDir(): string | undefined {
 let ocrChain: Promise<any> = Promise.resolve();
 async function ocrBatch(jobs: { buf: Buffer; psm?: string }[]): Promise<string[]> {
   const run = async (): Promise<string[]> => {
-    const T: any = await import("tesseract.js").catch(() => null);
-    if (!T?.createWorker) return jobs.map(() => "");
+    const T: any = await import("tesseract.js").catch((e: any) => { dbg(`tesseractImport: ${(e as Error)?.message || String(e)}`.slice(0, 220)); return null; });
+    if (!T?.createWorker) { dbg("tesseract: createWorker unavailable"); return jobs.map(() => ""); }
     const dir = findTessdataDir();
+    dbg(`tessdata=${dir || "none(cdn)"} jobs=${jobs.length}`);
     let worker: any;
     try {
       worker = await T.createWorker("eng", 1, dir ? { langPath: dir, cacheMethod: "readOnly" } : {});
       const out: string[] = [];
-      for (const j of jobs) {
+      for (let ji = 0; ji < jobs.length; ji++) {
+        const j = jobs[ji];
         try {
           const r = await worker.recognize(j.buf, j.psm ? { psm: j.psm } : undefined);
-          out.push(r?.data?.text || "");
-        } catch { out.push(""); }
+          const txt = r?.data?.text || "";
+          dbg(`job${ji} psm=${j.psm || "auto"} len=${txt.length}`);
+          out.push(txt);
+        } catch (e: any) { dbg(`ocrJob: ${(e as Error)?.message || String(e)}`.slice(0, 220)); out.push(""); }
       }
       return out;
-    } catch {
+    } catch (e: any) {
+      dbg(`tesseractWorker: ${(e as Error)?.message || String(e)}`.slice(0, 220));
       return jobs.map(() => "");
     } finally {
       try { await worker?.terminate(); } catch { /* already gone */ }
@@ -321,9 +335,10 @@ async function ocrBatch(jobs: { buf: Buffer; psm?: string }[]): Promise<string[]
 
 async function renderPdfPagesToPng(buf: Buffer, maxPages = 3): Promise<Buffer[]> {
   try {
-    const pdfjs: any = await loadPdfJs();
-    const napi: any = await import("@napi-rs/canvas").catch(() => null);
-    if (!napi?.createCanvas) return [];
+    const pdfjs: any = await loadPdfJs().catch((e: any) => { dbg(`pdfRenderLoad: ${(e as Error)?.message || String(e)}`.slice(0, 220)); return null; });
+    if (!pdfjs) return [];
+    const napi: any = await import("@napi-rs/canvas").catch((e: any) => { dbg(`canvasImport: ${(e as Error)?.message || String(e)}`.slice(0, 220)); return null; });
+    if (!napi?.createCanvas) { dbg("canvas: createCanvas unavailable"); return []; }
     const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), disableFontFace: true, verbosity: 0 }).promise;
     const out: Buffer[] = [];
     const n = Math.min(doc.numPages || 0, maxPages);
@@ -338,7 +353,8 @@ async function renderPdfPagesToPng(buf: Buffer, maxPages = 3): Promise<Buffer[]>
       out.push(canvas.toBuffer("image/png"));
     }
     return out;
-  } catch {
+  } catch (e: any) {
+    dbg(`pdfRender: ${(e as Error)?.message || String(e)}`.slice(0, 220));
     return [];
   }
 }
@@ -386,6 +402,94 @@ async function thresholdCropPng(pngBuf: Buffer, y0Frac: number, y1Frac: number, 
   }
 }
 
+/**
+ * Extract embedded JPEG images (DCTDecode streams) straight from PDF bytes.
+ * Scanner-produced PDFs embed one JPEG per page; pulling them out needs no
+ * PDF renderer at all, which keeps OCR working on hosts where pdfjs/canvas
+ * rendering is unavailable.
+ */
+function extractEmbeddedJpegImages(buf: Buffer, maxImages = 3): Buffer[] {
+  const out: Buffer[] = [];
+  let idx = 0;
+  while (out.length < maxImages) {
+    const sIdx = buf.indexOf("stream", idx);
+    if (sIdx < 0) break;
+    idx = sIdx + 6;
+    const dict = buf.toString("latin1", Math.max(0, sIdx - 4096), sIdx);
+    if (!/\/DCTDecode/.test(dict)) continue;
+    let dataStart = sIdx + 6;
+    if (buf[dataStart] === 13) dataStart++;
+    if (buf[dataStart] === 10) dataStart++;
+    const eIdx = buf.indexOf("endstream", dataStart);
+    if (eIdx < 0) break;
+    idx = eIdx + 9;
+    let dataEnd = eIdx;
+    while (dataEnd > dataStart && (buf[dataEnd - 1] === 10 || buf[dataEnd - 1] === 13)) dataEnd--;
+    if (dataEnd - dataStart > 2 && buf[dataStart] === 0xff && buf[dataStart + 1] === 0xd8) {
+      out.push(Buffer.from(buf.subarray(dataStart, dataEnd)));
+    }
+  }
+  return out;
+}
+
+/** Crop a horizontal band (optionally upscaled to targetW; 0 = native size.
+ *  Native crops OCR the small printed passport dates most reliably — canvas
+ *  upscaling only blurs them). */
+async function cropUpscalePng(pngBuf: Buffer, y0Frac: number, y1Frac: number, targetW = 0): Promise<Buffer | null> {
+  try {
+    const napi: any = await import("@napi-rs/canvas").catch(() => null);
+    if (!napi?.createCanvas || !napi?.loadImage) return null;
+    const img = await napi.loadImage(pngBuf);
+    const sy = Math.round(img.height * y0Frac);
+    const sh = Math.max(1, Math.round(img.height * (y1Frac - y0Frac)));
+    const scale = targetW > 0 ? Math.min(2.5, Math.max(1, targetW / Math.max(1, img.width))) : 1;
+    const canvas = napi.createCanvas(Math.round(img.width * scale), Math.round(sh * scale));
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, sy, img.width, sh, 0, 0, canvas.width, canvas.height);
+    return canvas.toBuffer("image/png");
+  } catch {
+    return null;
+  }
+}
+
+/** Per-page display rotation (0/90/180/270 CW) from pdfjs metadata, if loadable. */
+async function pdfPageRotations(buf: Buffer, maxPages = 3): Promise<number[]> {
+  try {
+    const pdfjs: any = await loadPdfJs();
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(buf), disableFontFace: true, verbosity: 0 }).promise;
+    const out: number[] = [];
+    const n = Math.min(doc.numPages || 0, maxPages);
+    for (let p = 1; p <= n; p++) {
+      const page = await doc.getPage(p);
+      out.push(((Number(page.rotate) || 0) % 360 + 360) % 360);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+/** Rotate a PNG buffer clockwise by 90/180/270 degrees. */
+async function rotatePng(pngBuf: Buffer, degCw: number): Promise<Buffer | null> {
+  try {
+    const deg = ((degCw % 360) + 360) % 360;
+    if (!deg) return pngBuf;
+    const napi: any = await import("@napi-rs/canvas").catch(() => null);
+    if (!napi?.createCanvas || !napi?.loadImage) return null;
+    const img = await napi.loadImage(pngBuf);
+    const swap = deg === 90 || deg === 270;
+    const canvas = napi.createCanvas(swap ? img.height : img.width, swap ? img.width : img.height);
+    const ctx = canvas.getContext("2d");
+    if (deg === 90) { ctx.translate(img.height, 0); ctx.rotate(Math.PI / 2); }
+    else if (deg === 180) { ctx.translate(img.width, img.height); ctx.rotate(Math.PI); }
+    else { ctx.translate(0, img.width); ctx.rotate(-Math.PI / 2); }
+    ctx.drawImage(img, 0, 0);
+    return canvas.toBuffer("image/png");
+  } catch {
+    return null;
+  }
+}
+
 /** OCR a scanned PDF/image. For passports an extra thresholded bottom-band pass
  *  (the MRZ zone) is appended — it reads the machine-readable lines far more
  *  reliably than whole-page OCR alone. */
@@ -394,26 +498,77 @@ async function ocrScannedDocument(fileName: string, buf: Buffer, mimeType: strin
     const name = fileName.toLowerCase();
     const isPdf = name.endsWith(".pdf") || mimeType.includes("pdf");
     const jobs: { buf: Buffer; psm?: string }[] = [];
+    let firstPng: Buffer | null = null;
     if (isPdf) {
-      const pages = await renderPdfPagesToPng(buf, 3);
+      // Prefer embedded JPEG scans (no renderer needed); fall back to rendering.
+      // Embedded scans are often stored sideways — the PDF page /Rotate value
+      // says how far clockwise to turn them upright.
+      let pages: Buffer[] = [];
+      const embedded = extractEmbeddedJpegImages(buf, 3);
+      if (embedded.length) {
+        const rotations = await pdfPageRotations(buf, embedded.length).catch(() => [] as number[]);
+        dbg(`embeddedJpegs=${embedded.length} rotations=${rotations.join(",") || "none"}`);
+        for (let i = 0; i < embedded.length; i++) {
+          let png = await imageBufferToPng(embedded[i]).catch(() => null);
+          const rot = rotations[i] || 0;
+          if (png && rot && rot % 90 === 0) {
+            const rotated = await rotatePng(png, rot).catch(() => null);
+            if (rotated) png = rotated;
+          }
+          pages.push(png || embedded[i]);
+        }
+      } else {
+        pages = await renderPdfPagesToPng(buf, 3);
+      }
       if (!pages.length) return "";
+      firstPng = pages[0];
       for (const pg of pages) jobs.push({ buf: pg });
       if (passport) {
         const crop = await thresholdCropPng(pages[0], 0.78, 0.995);
         if (crop) jobs.push({ buf: crop, psm: "6" });
+        const bio = await cropUpscalePng(pages[0], 0.46, 0.84);
+        if (bio) jobs.push({ buf: bio });
       }
     } else {
       const png = await imageBufferToPng(buf);
       if (!png) return "";
+      firstPng = png;
       jobs.push({ buf: png });
       if (passport) {
         const crop = await thresholdCropPng(png, 0.74, 0.995);
         if (crop) jobs.push({ buf: crop, psm: "6" });
+        const bio = await cropUpscalePng(png, 0.42, 0.82);
+        if (bio) jobs.push({ buf: bio });
       }
     }
     const texts = await ocrBatch(jobs);
+    // Passport MRZ not found (probably rotated scans/photos): try the other
+    // orientations until the "<<" name separator shows up.
+    if (passport && firstPng && !texts.join("\n").includes("<<")) {
+      for (const deg of [90, 180, 270]) {
+        const rp = await rotatePng(firstPng, deg).catch(() => null);
+        if (!rp) break;
+        const [t] = await ocrBatch([{ buf: rp }]);
+        texts.push(t || "");
+        dbg(`passportRotate${deg}: mrz=${(t || "").includes("<<")}`);
+        if ((t || "").includes("<<")) {
+          const crop = await thresholdCropPng(rp, 0.74, 0.995);
+          if (crop) {
+            const [ct] = await ocrBatch([{ buf: crop, psm: "6" }]);
+            texts.push(ct || "");
+          }
+          const bio = await cropUpscalePng(rp, 0.42, 0.82);
+          if (bio) {
+            const [bt] = await ocrBatch([{ buf: bio }]);
+            texts.push(bt || "");
+          }
+          break;
+        }
+      }
+    }
     return texts.join("\n").trim();
-  } catch {
+  } catch (e: any) {
+    dbg(`ocrScanned: ${(e as Error)?.message || String(e)}`.slice(0, 220));
     return "";
   }
 }
@@ -743,6 +898,7 @@ export function parsePassportText(text: string): Partial<ExtractedFields> {
     const v = labelled(text, ["Nationality"]);
     if (v) f.nationality = v.slice(0, 40);
   }
+  if (!f.nationality && /SRI LANKAN/.test(text.toUpperCase())) f.nationality = "Sri Lankan";
   if (!f.passportCountry) {
     const v = labelled(text, ["Country(?: of Issue)?", "Issuing Country", "Issued by", "Issuing Authority"]);
     if (v) f.passportCountry = v.slice(0, 40);
@@ -759,7 +915,16 @@ export function parsePassportText(text: string): Partial<ExtractedFields> {
   }
   // Fallback for OCR text where the small printed labels were garbled: use
   // the dd/mm/yyyy (or dd-mm-yyyy) dates present. Passports are typically
-  // issued exactly 10 years before expiry, which pins the pair down.
+  // issued exactly 10 years before expiry, which pins the pair down. When
+  // that exact anniversary date is present in the text it wins over any
+  // garbled-label issue candidate.
+  if (f.passportExpiryDate) {
+    const allDates = Array.from(new Set((text.match(/\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{4}/g) || [])
+      .map((d) => normalizeDate(d)).filter(Boolean) as string[]));
+    const want = `${String(parseInt(f.passportExpiryDate.slice(0, 4), 10) - 10)}${f.passportExpiryDate.slice(4)}`;
+    dbg(`issueCheck want=${want} found=${allDates.slice(0, 10).join(",")}`);
+    if (allDates.includes(want)) f.passportIssueDate = want;
+  }
   if (!f.passportIssueDate || !f.passportExpiryDate) {
     const found = Array.from(new Set((text.match(/\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{4}/g) || [])
       .map((d) => normalizeDate(d)).filter(Boolean) as string[])).sort();
@@ -936,6 +1101,7 @@ async function aiExtract(text: string, type: IntakeType): Promise<Partial<Extrac
 /* ---------------- master extraction ---------------- */
 
 export async function extractIntakeDocument(type: IntakeType, fileName: string, buf: Buffer, mimeType = ""): Promise<IntakeExtractResult> {
+  intakeDebug = [`node=${process.version}`, `tessdata=${findTessdataDir() || "none"}`];
   const notes: string[] = [];
   let detailed: DetailedText = { text: "", viaOcr: false };
   try { detailed = await extractTextDetailed(fileName, buf, mimeType, type === "PASSPORT_BIO"); } catch { detailed = { text: "", viaOcr: false }; }
@@ -954,7 +1120,7 @@ export async function extractIntakeDocument(type: IntakeType, fileName: string, 
 
   if (!text.trim()) {
     notes.push("No readable text could be extracted from this file (scanned PDFs/photos are OCR-read automatically when possible). It was stored securely — please fill the details manually, or upload a clearer copy.");
-    return { documentType: type, fileName, fields, sources, engine: "no-text-layer", needsReview: true, notes, textLength: 0 };
+    return { documentType: type, fileName, fields, sources, engine: "no-text-layer", needsReview: true, notes, textLength: 0, debug: [...intakeDebug] };
   }
 
   let engine = detailed.viaOcr ? `ocr+rules:${sourceTag}` : `rules:${sourceTag}`;
@@ -971,7 +1137,7 @@ export async function extractIntakeDocument(type: IntakeType, fileName: string, 
   } catch { /* deterministic fields still returned */ }
 
   if (!Object.keys(fields).length) notes.push("No recognisable fields were found in the extracted text — please complete the details manually.");
-  return { documentType: type, fileName, fields, sources, engine, needsReview: Object.keys(fields).length === 0, notes, textLength: text.length };
+  return { documentType: type, fileName, fields, sources, engine, needsReview: Object.keys(fields).length === 0, notes, textLength: text.length, debug: [...intakeDebug] };
 }
 
 /* ---------------- matching helpers for the creation form ---------------- */
